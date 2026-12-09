@@ -103,6 +103,8 @@ wsl -d Ubuntu -u root -- systemctl list-units --all --no-pager 'tuat-local*'
 - 再起動後、前回の `backup-owner.lock` が残っていて起動に失敗したことがある。前のプロセスがもういないことを確かめてから外す必要がある。
 - アプリを止めると監視がWSLのサービスやmountまで落としたことがある。計画的に止めるときは注意する。
 - バックアップが失敗したままの状態で本番反映をしたら、反映の最後にバックアップがすぐ走り、定期処理（Jobs）の起動と重なって両方とも止まった（2026-11-11）。Jobs はバックアップのサービスが `failed` の間は起動しない。直し方: `systemctl reset-failed tuat-local-backup.service` → `systemctl start tuat-local-jobs.service`。そのあとバックアップが `periodic-prior-unknown-hold` で止まる場合は、中断が撮影の前だったこと（`/var/lib/tuat-local/backup-stage` が空、アプリと Jobs が動いている）を確かめてから、`/var/lib/tuat-local/backup/periodic-attempt.json` を `/var/lib/tuat-local/private/reviewed-backup-attempt-<日付>-<attemptId>/` へ移し（消さない。`installation-<版>` の中には置かない。次の本番反映が「想定外のファイル」として止まる）、`systemctl start tuat-local-backup.service` で1回走らせる。本番反映の最後には毎回バックアップが1回走る。反映の前にバックアップが `Result=success` であることを確かめておくと、この重なりは起きにくい。
+- 起動タスクの結果は `D:\TUAT_TF\.contingency\...\windows-bootstrap-20261014\boot-current-result.json` にある（`phase":"held"` なら失敗、自動では再試行しない）。アプリの失敗は `/run/tuat-local-runtime/preflight.log` に、コマンドごとの終了コードとバイト数だけが残る（中身は残さない）。WSLは起動タスクが失敗すると十数秒で止まり、暗号化領域も閉じるので、調べる間は別に `wsl -d Ubuntu -u root -- sleep 600` を走らせてからタスクを手で再実行する。
+- 2026-12-09、再起動後に起動しなかった。Ubuntuの自動更新で util-linux / mount が上がり、`host.json` に固定してある `/usr/bin/setpriv`・`unshare`・`mount` のハッシュと合わなくなって、アプリが「Application sandbox command changed」で起動を拒否した。`pc-release.py` は反映のたびに、dpkgが正規と確認できる場合だけこの3つを今のハッシュに更新するようにしたので、同じことが起きたら現在の master を `release` し直す（同じSHAは「already running」で拒否されるので、新しいcommitが要る）。反映のあと起動タスクを手で1回実行し、監視を戻す。
 - 暗号化領域が開いているかは、作業用のシェルではなくsystemd側（`nsenter -t 1 -m`）で確かめる。
 
 **やってはいけないこと**

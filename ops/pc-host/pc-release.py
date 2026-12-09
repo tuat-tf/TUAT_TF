@@ -384,7 +384,7 @@ def build(commit, node_modules=None):
     with os.fdopen(fd, 'w') as f:
         f.write(app_env)
     host = json.loads((prev_build / 'host-config.json').read_text())
-    host = json.loads(Swap(host['releaseCommit'], commit).text(json.dumps(host)))
+    host = json.loads(refresh_os_pins(Swap(host['releaseCommit'], commit).text(json.dumps(host))))
     host.update({'environmentFile': str(records / 'app.env'), 'stateDirectory': str(records / 'state'),
                  'applicationHome': str(home), 'sandboxScript': str(release / 'ops/pc-host/linux-application-sandbox.sh')})
     fix_release_permissions(release)
