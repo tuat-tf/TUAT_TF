@@ -541,6 +541,12 @@ export interface PbRecord {
   stage: "university" | "pre_university";
   result_status: "ok" | "DNS" | "DNF" | "DQ" | "NM";
   wind: number | null;
+  /** 駅伝は何区、リレーは何走 */
+  leg: number | null;
+  /** 駅伝の区間距離（m） */
+  leg_distance_m: number | null;
+  /** 駅伝・リレーのチーム名 */
+  team_name: string | null;
   value_cs: number | null;
   value_cm: number | null;
   value_points: number | null;

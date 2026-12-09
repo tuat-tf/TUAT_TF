@@ -5,6 +5,9 @@ import {
   measureForResultInput,
   resultInputPreset,
   resultTimeFields,
+  formatResultLeg,
+  parseLegDistanceKm,
+  resultLegKind,
   type ResultInputFormat,
 } from "./competition-result-input";
 
@@ -136,5 +139,22 @@ describe("initial input values and time units", () => {
     ["meters", "distance"], ["points", "points"],
   ] as const)("maps %s input to the existing %s storage type", (format, measure) => {
     expect(measureForResultInput(format)).toBe(measure);
+  });
+});
+
+describe("ekiden and relay legs", () => {
+  it("tells ekiden and relay events apart", () => {
+    expect(["駅伝", "男子駅伝", "4×100mR", "4x400m", "4×100mリレー", "スウェーデンリレー", "100m", "1500m", "3000mSC"].map(resultLegKind))
+      .toEqual(["ekiden", "ekiden", "relay", "relay", "relay", "relay", null, null, null]);
+  });
+  it("describes the team, leg and distance", () => {
+    expect(formatResultLeg({ event_name: "駅伝", team_name: null, leg: 3, leg_distance_m: 10000 })).toBe("3区 10.0km");
+    expect(formatResultLeg({ event_name: "駅伝", team_name: "A", leg: 1, leg_distance_m: 5850 })).toBe("A 1区 5.85km");
+    expect(formatResultLeg({ event_name: "4×100mR", team_name: "Aチーム", leg: 2, leg_distance_m: null })).toBe("Aチーム 2走");
+    expect(formatResultLeg({ event_name: "100m", team_name: null, leg: null, leg_distance_m: null })).toBe("");
+  });
+  it("reads a leg distance in km", () => {
+    expect(["", "10", "５.７９５", "21.0975", "0", "abc", "101"].map(parseLegDistanceKm))
+      .toEqual([null, 10000, 5795, undefined, undefined, undefined, undefined]);
   });
 });

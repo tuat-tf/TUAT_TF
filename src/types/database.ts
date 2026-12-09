@@ -1175,6 +1175,8 @@ export type Database = {
           is_official: boolean
           is_pb: boolean
           is_ub: boolean
+          leg: number | null
+          leg_distance_m: number | null
           meet_name: string | null
           record: string
           recorded_on: string | null
@@ -1182,6 +1184,7 @@ export type Database = {
           date_precision: string
           result_status: string
           stage: string
+          team_name: string | null
           value_cm: number | null
           value_cs: number | null
           value_points: number | null
@@ -1196,11 +1199,14 @@ export type Database = {
           is_official?: boolean
           is_pb?: boolean
           is_ub?: boolean
+          leg?: number | null
+          leg_distance_m?: number | null
           meet_name?: string | null
           record: string
           recorded_on?: string | null
           result_status?: string
           stage?: string
+          team_name?: string | null
           user_id: string
           value_cm?: number | null
           value_cs?: number | null
@@ -1216,11 +1222,14 @@ export type Database = {
           is_official?: boolean
           is_pb?: boolean
           is_ub?: boolean
+          leg?: number | null
+          leg_distance_m?: number | null
           meet_name?: string | null
           record?: string
           recorded_on?: string | null
           result_status?: string
           stage?: string
+          team_name?: string | null
           user_id?: string
           value_cm?: number | null
           value_cs?: number | null

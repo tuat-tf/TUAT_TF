@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { SIMPLE_BLOCK_ITEMS, gradeShort, matchSimpleBlock, type SimpleBlockFilter } from "@/lib/constants";
 import { formatRecord, formatWind, measureTypeOf, timeFormatOf } from "@/lib/competition-record";
+import { formatResultLeg } from "@/lib/competition-result-input";
 import type { CompetitionEvent } from "@/lib/competition-goals";
 import type { MonthlyResult } from "@/lib/queries";
 import type { CompetitionRow } from "@/types";
@@ -103,6 +104,7 @@ export function MonthlyResultsView({
         </p>
         <p className="flex flex-wrap items-center gap-1.5 text-caption">
           {r.event_name}
+          {formatResultLeg(r) && <span>{formatResultLeg(r)}</span>}
           {r.wind !== null && r.wind !== undefined && <span>風速 {formatWind(r.wind)}</span>}
           {r.is_pb && <span className="rounded border border-warning px-1 text-2xs font-bold leading-tight text-warning">PB</span>}
           {r.is_ub && <span className="rounded border border-accent px-1 text-2xs font-bold leading-tight text-accent">UB</span>}

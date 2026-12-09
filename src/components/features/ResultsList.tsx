@@ -14,6 +14,7 @@ import {
   recordGroupKey,
 } from "@/lib/competition-record";
 import type { CompetitionEvent } from "@/lib/competition-goals";
+import { formatResultLeg } from "@/lib/competition-result-input";
 import type { PbRecord } from "@/types";
 
 const PREVIEW = 5;
@@ -99,6 +100,7 @@ function ResultRow({
 }) {
   const detail = [
     pb.meet_name,
+    formatResultLeg(pb),
     formatRecordedOn(pb.recorded_on, pb.date_precision),
     pb.wind !== null && pb.wind !== undefined ? `風速 ${formatWind(pb.wind)}` : "",
   ]

@@ -32,6 +32,8 @@ import {
   initialResultValues,
   measureForResultInput,
   resultInputPreset,
+  parseLegDistanceKm,
+  resultLegKind,
   resultTimeFields,
   type ResultInputFormat,
 } from "@/lib/competition-result-input";
@@ -192,23 +194,29 @@ export const ResultForm = forwardRef<
   );
   const [recordedOn, setRecordedOn] = useState(initial?.recorded_on ?? "");
 
+  const [teamName, setTeamName] = useState(initial?.team_name ?? "");
+  const [leg, setLeg] = useState(initial?.leg !== null && initial?.leg !== undefined ? String(initial.leg) : "");
+  const [legDistance, setLegDistance] = useState(
+    initial?.leg_distance_m !== null && initial?.leg_distance_m !== undefined ? String(initial.leg_distance_m / 1000) : "",
+  );
   const [isPb, setIsPb] = useState(initial?.is_pb ?? false);
   const [isUb, setIsUb] = useState(initial?.is_ub ?? false);
   const [isOfficial, setIsOfficial] = useState(initial?.is_official ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [errorField, setErrorField] = useState<"event" | "record" | "wind" | null>(null);
+  const [errorField, setErrorField] = useState<"event" | "record" | "wind" | "leg" | null>(null);
   const formId = useId();
   const eventInput = useRef<HTMLSelectElement>(null);
   const otherEventInput = useRef<HTMLInputElement>(null);
   const recordInputs = useRef<HTMLDivElement>(null);
   const windInput = useRef<HTMLInputElement>(null);
+  const legInputs = useRef<HTMLDivElement>(null);
 
-  function rejectInput(field: "event" | "record" | "wind", message: string) {
+  function rejectInput(field: "event" | "record" | "wind" | "leg", message: string) {
     setError(message);
     setErrorField(field);
     const target = field === "event" ? (eventChoice === OTHER ? otherEventInput.current : eventInput.current)
-      : field === "wind" ? windInput.current : recordInputs.current?.querySelector("input");
+      : field === "wind" ? windInput.current : field === "leg" ? legInputs.current?.querySelector("input") : recordInputs.current?.querySelector("input");
     target?.focus();
   }
   const [unconfirmed, setUnconfirmed] = useState<Database["public"]["Tables"]["pb_records"]["Insert"] | null>(null);
@@ -231,6 +239,9 @@ export const ResultForm = forwardRef<
     status,
     wind,
     windDirection,
+    teamName,
+    leg,
+    legDistance,
     competitionId,
     meetOther,
     meetMode,
@@ -408,6 +419,18 @@ export const ResultForm = forwardRef<
       rejectInput("wind", "風速は20.0m/s以内、小数第1位までで入力してください");
       return;
     }
+    const legKind = resultLegKind(eventName);
+    const legNumber = legKind && leg.trim() ? Number(leg.normalize("NFKC")) : null;
+    if (legNumber !== null && (!Number.isInteger(legNumber) || legNumber < 1 || legNumber > 30)) {
+      rejectInput("leg", legKind === "ekiden" ? "区間は1〜30の数字で入力してください" : "走順は1〜30の数字で入力してください");
+      return;
+    }
+    const legDistanceM = legKind === "ekiden" ? parseLegDistanceKm(legDistance) : null;
+    if (legDistanceM === undefined) {
+      rejectInput("leg", "距離はkmで、小数第3位までの数字で入力してください（例: 10.5）");
+      return;
+    }
+    const team = legKind ? teamName.trim().slice(0, 50) || null : null;
     setSaving(true);
     setError(null);
 
@@ -417,6 +440,9 @@ export const ResultForm = forwardRef<
       ...values,
       result_status: status,
       wind: windValue,
+      team_name: team,
+      leg: legNumber,
+      leg_distance_m: legDistanceM,
       record: formatRecord({ ...values, result_status: status }, measure, timeFormat),
       competition_id: meetMode === "catalog" ? competitionId || null : null,
       meet_name:
@@ -650,6 +676,33 @@ export const ResultForm = forwardRef<
         )}
       {errorField === "record" && <p id={`${formId}-record-error`} role="alert" className="text-caption text-danger">{error}</p>}
       </div>}
+
+      {eventName && resultLegKind(eventName) && (
+        <div ref={legInputs} role="group" aria-label={resultLegKind(eventName) === "ekiden" ? "区間" : "チームと走順"}>
+          <p className="section-label mb-1.5">{resultLegKind(eventName) === "ekiden" ? "区間（任意）" : "チームと走順（任意）"}</p>
+          <div className="flex items-end gap-2">
+            <label className="flex-[2] text-caption">
+              チーム名
+              <Input value={teamName} maxLength={50} placeholder="Aチーム" onChange={(e) => setTeamName(e.target.value)} className="mt-1" />
+            </label>
+            <label className="flex-1 text-caption">
+              {resultLegKind(eventName) === "ekiden" ? "区" : "走"}
+              <Input inputMode="numeric" value={leg} placeholder={resultLegKind(eventName) === "ekiden" ? "3" : "2"}
+                aria-invalid={errorField === "leg" || undefined}
+                onChange={(e) => { const next = e.target.value.normalize("NFKC").trim(); if (/^\d{0,2}$/.test(next)) setLeg(next); }} className="mt-1" />
+            </label>
+            {resultLegKind(eventName) === "ekiden" && (
+              <label className="flex-1 text-caption">
+                距離（km）
+                <Input inputMode="decimal" value={legDistance} placeholder="10.0"
+                  aria-invalid={errorField === "leg" || undefined}
+                  onChange={(e) => { const next = e.target.value.normalize("NFKC").trim(); if (/^\d{0,3}(?:\.\d{0,3})?$/.test(next)) setLegDistance(next); }} className="mt-1" />
+              </label>
+            )}
+          </div>
+          {errorField === "leg" && <p role="alert" className="mt-1 text-caption text-danger">{error}</p>}
+        </div>
+      )}
 
       <div>
         <p className="section-label mb-1.5">大会</p>

@@ -1,13 +1,10 @@
-import { COMPETITION_PROGRAM_LABEL, COMPETITION_MANAGEMENT_LABEL } from "@/lib/competition";
+import { COMPETITION_PROGRAM_LABEL } from "@/lib/competition";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronRight, ListOrdered, Target } from "lucide-react";
 import { SubHeader } from "@/components/layout/SubHeader";
 import { Card } from "@/components/ui/card";
 import { CompetitionResults } from "@/components/features/CompetitionResults";
-import { getCompetitionMeet } from "@/lib/queries/competition-meet";
-import { getCurrentProfile, isMemberPreviewActive } from "@/lib/supabase/auth";
-import { permissionsOf } from "@/lib/permissions";
 import type { ParsedProgramRow } from "@/lib/competition-program";
 import {
   getCompetitionById,
@@ -22,6 +19,7 @@ import {
   timeFormatOf,
 } from "@/lib/competition-record";
 import { sortCompetitionEvents } from "@/lib/competition-goals";
+import { formatResultLeg } from "@/lib/competition-result-input";
 import { isObCompetition } from "@/lib/ob-meet";
 
 /**
@@ -38,9 +36,7 @@ export default async function CompetitionPage({
   const competition = await getCompetitionById(id);
   if (!competition) notFound();
 
-  const [meet, profile, preview] = await Promise.all([getCompetitionMeet(id), getCurrentProfile(), isMemberPreviewActive()]);
-  const canOperate = !preview && (meet ? meet.permissions.manage : !isObCompetition(id) && permissionsOf(profile.roles).manageSystem);
-  const hasProgram = Boolean(competition.program_source_url) || !!meet || isObCompetition(id);
+  const hasProgram = Boolean(competition.program_source_url) || isObCompetition(id);
   const [results, events] = hasProgram
     ? [[], []]
     : await Promise.all([getCompetitionResults(competition), getCompetitionEvents()]);
@@ -76,7 +72,6 @@ export default async function CompetitionPage({
         </p>
 
         <Card className="divide-y divide-separator">
-          {canOperate && <Link data-ui-row href={`/competitions/${competition.id}/manage`} className="flex items-center gap-3 p-4 pressable"><ListOrdered size={20} className="text-accent"/><span className="flex-1 text-headline">{COMPETITION_MANAGEMENT_LABEL}</span><ChevronRight size={16} className="text-muted"/></Link>}
           {hasProgram && (
             <Link
               data-ui-row
@@ -108,7 +103,7 @@ export default async function CompetitionPage({
           <p className="section-label">結果（{results.length}件）</p>
           <CompetitionResults rows={groups.flatMap((group, index) => [...new Set(group.rows.map(r => r.recorded_on ?? competition.starts_on))].map(date => ({
             eventDate: date, eventLabel: group.name, block: measureTypeOf(events, group.name) === "time" ? "track" : "field", sortOrder: index, timeLabel: null, roundKey: group.name + "/" + date, status: null,
-            tuatEntries: group.rows.filter(r => (r.recorded_on ?? competition.starts_on) === date).map(r => ({ id: r.id, name: r.author?.display_name ?? "部員", grade: "", heat: null, lane: null, bib: null, separateResult: true, result: { place: null, record: formatRecord(r, measureTypeOf(events, r.event_name), timeFormatOf(events, r.event_name)), ...(r.wind !== null ? { wind: formatWind(r.wind) } : {}) } })),
+            tuatEntries: group.rows.filter(r => (r.recorded_on ?? competition.starts_on) === date).map(r => ({ id: r.id, name: r.author?.display_name ?? "部員", grade: "", ...(formatResultLeg(r) ? { details: [formatResultLeg(r)] } : {}), heat: null, lane: null, bib: null, separateResult: true, result: { place: null, record: formatRecord(r, measureTypeOf(events, r.event_name), timeFormatOf(events, r.event_name)), ...(r.wind !== null ? { wind: formatWind(r.wind) } : {}) } })),
           } satisfies ParsedProgramRow)))} />
           </>
         )}

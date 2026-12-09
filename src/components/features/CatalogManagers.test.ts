@@ -52,7 +52,7 @@ function label(node: ReactNode): string {
 }
 const venue = { id: "venue-1", name: "合成会場", short: null, access: null, fee: null, url: null, pinned: true, sort: 1 } as VenueRow;
 const events: CompetitionEvent[] = [{ name: "100m", sort_order: 10, measure_type: "time", time_format: "seconds" }, { name: "走幅跳", sort_order: 20, measure_type: "distance", time_format: "minutes" }];
-const result: PbRecord = { id: "00000000-0000-4000-8000-000000000001", user_id: "member", event_name: "100m", record: "12.34", meet_name: "合成大会", competition_id: null, recorded_on: "2026-10-13", date_precision: "day", stage: "university", result_status: "ok", wind: null, value_cs: 1234, value_cm: null, value_points: null, is_pb: false, is_ub: false, is_official: false, created_at: "2026-10-13T00:00:00Z" };
+const result: PbRecord = { id: "00000000-0000-4000-8000-000000000001", user_id: "member", event_name: "100m", record: "12.34", meet_name: "合成大会", competition_id: null, recorded_on: "2026-10-13", date_precision: "day", stage: "university", result_status: "ok", wind: null, leg: null, leg_distance_m: null, team_name: null, value_cs: 1234, value_cm: null, value_points: null, is_pb: false, is_ub: false, is_official: false, created_at: "2026-10-13T00:00:00Z" };
 const monthly = { ...result, author: { display_name: "合成部員", grade: "B1", blocks: [] }, competition: null } as MonthlyResult;
 function render(kind: "venue" | "event" = "event") {
   hooks.cursor = 0; mocks.buttons.clear(); mocks.actions.clear(); mocks.draft = null;

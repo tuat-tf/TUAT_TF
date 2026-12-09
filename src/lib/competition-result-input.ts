@@ -97,6 +97,36 @@ function normalizedEventName(name: string): string {
   return Object.hasOwn(ALIASES, relay) ? ALIASES[relay] : relay;
 }
 
+/** 駅伝は「何区・距離」、リレーは「チーム名・何走」を結果に添える。 */
+export type ResultLegKind = "ekiden" | "relay";
+
+export function resultLegKind(eventName: string): ResultLegKind | null {
+  const normalized = normalizedEventName(eventName);
+  if (normalized.includes("駅伝")) return "ekiden";
+  if (normalized.includes("×") || /^\d.*mr$/.test(normalized) || /リレー|メドレー/.test(eventName.normalize("NFKC"))) return "relay";
+  return null;
+}
+
+type ResultLegFields = { leg: number | null; leg_distance_m: number | null; team_name: string | null };
+
+/** 「Aチーム 2走」「3区 10.0km」のような添え書き。何もなければ空文字。 */
+export function formatResultLeg(row: ResultLegFields & { event_name: string }): string {
+  const kind = resultLegKind(row.event_name);
+  const parts = [row.team_name?.trim() || ""];
+  if (row.leg !== null) parts.push(`${row.leg}${kind === "ekiden" ? "区" : "走"}`);
+  if (row.leg_distance_m !== null) parts.push(`${(row.leg_distance_m / 1000).toFixed(3).replace(/0{1,2}$/, "")}km`);
+  return parts.filter(Boolean).join(" ");
+}
+
+/** km の入力（"10" / "10.5" / "5.795"）を m にする。空なら null、不正なら undefined。 */
+export function parseLegDistanceKm(text: string): number | null | undefined {
+  const value = text.normalize("NFKC").trim();
+  if (!value) return null;
+  if (!/^\d{1,3}(?:\.\d{1,3})?$/.test(value)) return undefined;
+  const metres = Math.round(Number(value) * 1000);
+  return metres >= 1 && metres <= 100_000 ? metres : undefined;
+}
+
 function knownPreset(name: string): ResultInputPreset | undefined {
   const normalized = normalizedEventName(name);
   return Object.hasOwn(PRESETS, normalized) ? PRESETS[normalized] : undefined;
