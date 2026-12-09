@@ -58,6 +58,14 @@ async function runSheetSyncBatch(
     const allowed = new Set(options.onlySheets.map((name) => name.trim()));
     linked = linked.filter((profile) => allowed.has(profile.sheet_name.trim()));
   }
+  // 同じシートを2人以上が選んでいると、行がどちらの記録か決められない。取り違えないよう両方とも同期しない。
+  const ownersBySheet = new Map<string, number>();
+  for (const profile of linked) ownersBySheet.set(profile.sheet_name.trim(), (ownersBySheet.get(profile.sheet_name.trim()) ?? 0) + 1);
+  const sharedSheets = [...ownersBySheet].filter(([, owners]) => owners > 1).map(([name]) => name);
+  if (sharedSheets.length) {
+    result.failedMembers.push(...sharedSheets.map((member) => ({ member, reason: "同じシートを複数の部員が選んでいるため、同期しませんでした" })));
+    linked = linked.filter((profile) => (ownersBySheet.get(profile.sheet_name.trim()) ?? 0) === 1);
+  }
   if (linked.length === 0) return result;
 
   const nameById = new Map(linked.map((p) => [p.id, p.sheet_name.trim()]));
@@ -233,7 +241,8 @@ async function runSheetSyncBatch(
         continue;
       }
       profileFields = relocated;
-    }    const map = resolveFieldMap(member, profileFields);
+    }
+    const map = resolveFieldMap(member, profileFields);
     const target: WriteCellsTarget = { sheetName, fields: profileFields, spreadsheetId, columns };
     const expectedProfile = profile.expectedProfile;
     const appByDate = byUser.get(profile.id)!;

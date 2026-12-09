@@ -112,7 +112,9 @@ function keepSuccessfulImports() {
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-10-02T03:00:00Z"));
   state.writes = []; state.records = []; state.profiles = []; state.clears = []; state.attempts = []; state.syncStates = []; state.selects = []; state.zeroAck = false; state.editBeforePullWrite = null; state.editBeforeRecordsRead = null;
-  fixtureAttempts.clear(); vi.stubEnv("SHEET_SYNC_GAS_URL", "https://gas.example.test/synthetic/exec");  state.gas.mockReset().mockImplementation(async body => gasAcknowledgement(body));  state.fetch.mockReset().mockImplementation(async (inputs: { name: string }[], spreadsheetId?: string) => ({
+  fixtureAttempts.clear(); vi.stubEnv("SHEET_SYNC_GAS_URL", "https://gas.example.test/synthetic/exec");
+  state.gas.mockReset().mockImplementation(async body => gasAcknowledgement(body));
+  state.fetch.mockReset().mockImplementation(async (inputs: { name: string }[], spreadsheetId?: string) => ({
     members: inputs.map(input => ({ name: input.name, header: ["日付", "感想"], records: [
       { date: "2026-09-30", cells: { 感想: "旧" } }, { date: "2026-10-01", cells: { 感想: spreadsheetId ? "新" : "旧の10月" } },
     ] })), signatures: new Map(), failedMembers: [], unchangedMembers: [],
@@ -132,6 +134,18 @@ describe("period-aware scheduled synchronization", () => {
     expect(result).not.toHaveProperty("sheetReplies");
     expect(state.selects.every(({ table }) => !["comments", "sheet_record_replies", "sheet_reply_deletions"].includes(table))).toBe(true);
     expect(state.gas).not.toHaveBeenCalled();
+  });
+  it("does not assign a sheet's rows when two members chose the same sheet", async () => {
+    state.profiles = [profile("sheet"), profile("sheet", "other")];
+    state.fetch.mockImplementation(async (inputs: { name: string }[]) => ({
+      members: inputs.map(input => ({ name: input.name, header: ["日付", "感想"], records: [{ date: "2026-10-01", cells: { 感想: "whose?" } }] })),
+      signatures: new Map(), failedMembers: [], unchangedMembers: [],
+    }));
+    const result = await runSheetSync(admin, {});
+    expect(result.failedMembers.map(item => item.member)).toContain("B1 test");
+    expect(result.failedMembers.every(item => item.reason.includes("複数の部員"))).toBe(true);
+    expect(state.fetch).not.toHaveBeenCalled();
+    expect(state.writes.filter(write => write.table === "practice_records")).toEqual([]);
   });
   it("fills initial history in its original dates, including legacy rows, and publishes only the latest eligible day", async () => {
     vi.setSystemTime(new Date("2026-10-06T15:00:00.000Z")); // 10/7 00:00 JST
@@ -326,7 +340,8 @@ describe("period-aware scheduled synchronization", () => {
     const result = await runSheetSync(admin, { includeToday: false });
     expect(result).toMatchObject({ inserted: 2, updated: 0, pushed: 2 });
     expect(state.gas).toHaveBeenCalledWith(expect.objectContaining({ memberName: "B1 test", date: "2026-10-08", cells: { 感想: "app entry" } }));
-    expect(state.gas).toHaveBeenCalledWith(expect.objectContaining({ action: "clearIfExisting", memberName: "B2 test", date: "2026-10-08", clearColumns: [{ index: 1, header: "感想" }] }));    expect(state.writes.filter(write => write.table === "practice_records" && write.op === "insert").flatMap(write => write.value as Record<string, unknown>[]).map(row => row.recorded_date)).toEqual(["2026-10-07", "2026-10-07"]);
+    expect(state.gas).toHaveBeenCalledWith(expect.objectContaining({ action: "clearIfExisting", memberName: "B2 test", date: "2026-10-08", clearColumns: [{ index: 1, header: "感想" }] }));
+    expect(state.writes.filter(write => write.table === "practice_records" && write.op === "insert").flatMap(write => write.value as Record<string, unknown>[]).map(row => row.recorded_date)).toEqual(["2026-10-07", "2026-10-07"]);
   });
 
   it("timestamps only new imports at their batch time and keeps a changed sheet post in its original position", async () => {
@@ -378,7 +393,8 @@ describe("period-aware scheduled synchronization", () => {
     expect(result.failedMembers).toHaveLength(1);
     expect(result.inserted).toBe(1); // Only the old period remains compatible.
     expect(result.sheetWritesUncertain).toBe(false);
-    expect(state.gas).not.toHaveBeenCalled();  });
+    expect(state.gas).not.toHaveBeenCalled();
+  });
   it("keeps a complete spreadsheet read failure distinct from an uncertain sheet write", async () => {
     state.profiles = [profile("sheet")];
     state.fetch.mockRejectedValue(new Error("CSV unavailable"));
@@ -394,13 +410,15 @@ describe("period-aware scheduled synchronization", () => {
     expect(result.inserted).toBe(2);
     const inserts = state.writes.filter(w => w.table === "practice_records" && w.op === "insert").flatMap(w => w.value as { recorded_date: string; memo: string }[]);
     expect(inserts.map(row => [row.recorded_date, row.memo])).toEqual([["2026-09-30", "旧"], ["2026-10-01", "新"]]);
-    expect(state.fetch.mock.calls.map(call => [call[0][0].name, call[1]])).toEqual([["B1 old", undefined], ["B1 test", OCTOBER_SHEET_ID]]);  });
+    expect(state.fetch.mock.calls.map(call => [call[0][0].name, call[1]])).toEqual([["B1 old", undefined], ["B1 test", OCTOBER_SHEET_ID]]);
+  });
   it("blocks imports for app-only input but still sends pending records", async () => {
     state.profiles = [profile("app_only")];
     state.records = [{ id: "r", user_id: "regular", recorded_date: "2026-10-01", memo: "アプリ", pending_sheet_push: true, updated_at: "2026-10-01T12:00:00Z" }];
     const result = await runSheetSync(admin);
     expect(result.inserted).toBe(0); expect(result.updated).toBe(0); expect(result.pushed).toBe(1);
-    expect(state.gas).toHaveBeenCalledWith(expect.objectContaining({ spreadsheetId: OCTOBER_SHEET_ID, date: "2026-10-01", cells: { 感想: "アプリ" } }));  });
+    expect(state.gas).toHaveBeenCalledWith(expect.objectContaining({ spreadsheetId: OCTOBER_SHEET_ID, date: "2026-10-01", cells: { 感想: "アプリ" } }));
+  });
   it("skips app-only CSV when no current-period write or clear remains", async () => {
     vi.setSystemTime(new Date("2026-10-20T03:00:00Z"));
     state.profiles = [profile("app_only")];
@@ -446,7 +464,8 @@ describe("period-aware scheduled synchronization", () => {
     state.records = [{ id: "r", user_id: "regular", recorded_date: "2026-10-01", pending_sheet_push: true }];
     const result = await runSheetSync(admin);
     expect(result.inserted).toBe(0); expect(result.pushed).toBe(0);
-    expect(state.fetch).not.toHaveBeenCalled(); expect(state.gas).not.toHaveBeenCalled();  });
+    expect(state.fetch).not.toHaveBeenCalled(); expect(state.gas).not.toHaveBeenCalled();
+  });
   it.each(["empty", "failed"])("confirms queued clears from actual GAS despite %s published CSV", async csv => {
     state.profiles = [profile("sheet")]; state.clears = [{ user_id: "regular", recorded_date: "2026-10-02" }];
     if (csv === "failed") state.fetch.mockRejectedValue(new Error("synthetic CSV unavailable"));
@@ -491,7 +510,8 @@ describe("period-aware scheduled synchronization", () => {
     expect(result.sheetWritesSkipped).toBe(true);
     expect(result.inserted).toBe(1); // September import still proceeds.
     expect(result.pushed).toBe(0);
-    expect(state.gas).not.toHaveBeenCalled();    expect(state.writes.some(w => w.table === "sheet_pending_clears" && w.op === "delete")).toBe(false);
+    expect(state.gas).not.toHaveBeenCalled();
+    expect(state.writes.some(w => w.table === "sheet_pending_clears" && w.op === "delete")).toBe(false);
     expect(state.writes.some(w => w.table === "practice_records" && w.op === "update")).toBe(false);
     expect(state.records[0].pending_sheet_push).toBe(true);
   });

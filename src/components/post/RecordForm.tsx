@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 import { atomicSave, atomicSaveMessage } from "@/lib/atomic-save";
 import { jstToday } from "@/lib/date";
 import { canSaveRecord, customRecordFields, recordFieldHidden, recordFieldLabel } from "@/lib/record-fields";
-import { hasCustomRecordContent } from "@/lib/record-content";
+import { hasCustomRecordContent, keepSavedWhereBlank } from "@/lib/record-content";
 import { IntensityInput, type IntensityValues } from "@/components/features/IntensityInput";
 import { recordFieldsFromJson } from "@/lib/profile-normalize";
 import { Textarea } from "@/components/ui/textarea";
@@ -137,6 +137,8 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [draftId] = useState(() => record?.id ?? crypto.randomUUID());
   const saveState = useRef({ uncertain: false });
+  // 同じ日の記録のうち、値をこのフォームに読み込んだもの（空欄＝消す、と扱ってよい記録）
+  const formRecordIdRef = useRef<string | null>(null);
   const pendingSave = useRef<{ id: string; updating: boolean; values: RecordSaveValues } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useImperativeHandle(ref, () => ({ save: () => { void submit(); }, discardDraft: () => postDraft.finish() }));
@@ -254,6 +256,7 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
           else if (recordFields) setConfiguredFields(sheetTransition && sheetTransition.mode !== "off" && date < OCTOBER_START ? sheetTransition.legacy.record_fields : recordFields);
         };
         // 下書きの続きを開いた日は、保存済みの記録で上書きせず、変更の比較にだけ使う。
+        formRecordIdRef.current = null;
         if (restoredDateRef.current === date) {
           restoredDateRef.current = null;
           appliedDateRef.current = date;
@@ -277,6 +280,7 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
         setCondition(nextDraft.condition);
         setCustomValues(nextDraft.customValues);
         applyFieldSet();
+        formRecordIdRef.current = found?.id ?? null;
         setBaselineSnapshot(serializeRecordDraft(nextDraft));
       });
     return () => {
@@ -378,7 +382,7 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
         // 'sheet'メインの部員はシート行と1:1対応のため特に重要）
         const { data: sameDay, error: readError } = await supabase
           .from("practice_records")
-          .select("id")
+          .select("*")
           .eq("user_id", userId)
           .eq("recorded_date", date)
           .order("created_at", { ascending: true })
@@ -388,7 +392,12 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
           setError("この日の記録を確認できませんでした。入力は残っています");
           return;
         }
-        pendingSave.current = { id: sameDay?.id ?? draftId, updating: !!sameDay, values: payload };
+        // フォームに読み込んでいない記録（下書きの続き・読込前の入力・後から同期された行）は、
+        // 空欄の項目を消さずに保存済みの値を残す。
+        const values = sameDay && sameDay.id !== formRecordIdRef.current
+          ? keepSavedWhereBlank(payload, sameDay as unknown as Record<string, unknown>)
+          : payload;
+        pendingSave.current = { id: sameDay?.id ?? draftId, updating: !!sameDay, values };
       }
       const attempt = pendingSave.current ?? { id: draftId, updating: editing, values: payload };
       pendingSave.current = attempt;

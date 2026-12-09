@@ -15,3 +15,19 @@ export function hasCustomRecordContent(value: unknown): boolean {
   const text = value.trim();
   return text !== "" && !/^[+-]?0+(?:\.0+)?$/.test(text);
 }
+
+/**
+ * A same-day record found only at save time was never shown in the form, so a
+ * blank field means "not entered here", not "clear it". Keep the saved value.
+ */
+export function keepSavedWhereBlank<T extends Record<string, unknown>>(values: T, saved: Record<string, unknown>): T {
+  const blank = (value: unknown) => value === null || value === undefined || value === 0 || value === "";
+  const out: Record<string, unknown> = { ...values };
+  for (const [key, value] of Object.entries(values)) {
+    if (key === "custom") {
+      const entered = Object.fromEntries(Object.entries((value ?? {}) as Record<string, unknown>).filter(([, item]) => !blank(item)));
+      out.custom = { ...((saved.custom ?? {}) as Record<string, unknown>), ...entered };
+    } else if (blank(value) && key in saved) out[key] = saved[key];
+  }
+  return out as T;
+}

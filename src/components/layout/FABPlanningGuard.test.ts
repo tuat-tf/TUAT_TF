@@ -112,6 +112,8 @@ function openDay(day: ReactElement<Record<string, unknown>>) {
   if (toggle.props["aria-expanded"] !== true) (toggle.props.onClick as () => void)();
 }
 async function readyPlanner() {
+  // The first pass resolves the account used to key local drafts; the second loads the month.
+  render(plannerView); await flush();
   render(plannerView); await flush();
   const tree = render(plannerView);
   for (const day of daySections(tree).slice(0, 2)) openDay(day);
@@ -287,10 +289,41 @@ describe("monthly planning draft recovery", () => {
     expect(elements(tree).find((node) => node.props.placeholder === "例: 400m×10（つなぎ200m）")?.props.value).toBe("");
   });
 
+  it("does not carry one member's menu draft to another member when the target changes", async () => {
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+    const menuInput = (tree: unknown) => elements(tree).find((node) => node.props.placeholder === "例: 400m×10（つなぎ200m）")!;
+    hooks.readSchedules = [{ id: "schedule-1", schedule_date: date, target_blocks: [] }];
+    hooks.readMembers = [{ id: "member-1", display_name: "A", blocks: ["middle_long"] }, { id: "member-2", display_name: "B", blocks: ["middle_long"] }];
+    hooks.readMenus = [
+      { id: "menu-a", schedule_id: "schedule-1", content: "Aのメニュー", targets: [{ user_id: "member-1" }] },
+      { id: "menu-b", schedule_id: "schedule-1", content: "Bのメニュー", targets: [{ user_id: "member-2" }] },
+    ];
+    let tree = await readyPlanner();
+    await flush(); tree = render(plannerView);
+    const settings = elements(tree).find((node) => node.type === "button" && textOf(node.props.children).startsWith("メニューの設定"))!;
+    (settings.props.onClick as () => void)(); tree = render(plannerView);
+    openDay(daySections(tree).find((node) => node.props["data-planning-day"] === date)!); tree = render(plannerView);
+    const pick = async (ids: string[]) => {
+      const people = elements(render(plannerView)).find((node) => node.props.label === "個人指定（空ならブロック全体）")!;
+      (people.props.onChange as (next: string[]) => void)(ids); render(plannerView);
+      await flush(); render(plannerView); await flush(); return render(plannerView);
+    };
+    tree = await pick(["member-1"]);
+    (menuInput(tree).props.onChange as (event: unknown) => void)({ target: { value: "Aの変更" } }); render(plannerView);
+    tree = await pick(["member-2"]);
+    expect(menuInput(tree).props.value).toBe("Bのメニュー");
+    await currentDraft().onSave();
+    // A's edited menu (menu-a) is never saved with B as the recipient.
+    expect(hooks.rpc.mock.calls.filter(([, args]) => args?.target_menu_id === "menu-a" && args?.target_user_ids?.includes("member-2"))).toEqual([]);
+    expect(vi.mocked(localStorage.setItem).mock.calls.some(([key, value]) => key.includes("member-1") && value.includes("Aの変更"))).toBe(true);
+  });
+
   it("lists one folded row per day and opens a scheduled day with its schedule and menu together", async () => {
     const now = new Date();
     const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
     hooks.readSchedules = [{ id: "schedule-1", schedule_date: date, meeting_time: "17:00:00", venue_name: "府中", target_blocks: [] }];
+    render(plannerView); await flush();
     render(plannerView); await flush();
     let tree = render(plannerView);
     expect(daySections(tree)).toHaveLength(new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate());

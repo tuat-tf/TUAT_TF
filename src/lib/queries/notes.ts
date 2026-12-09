@@ -121,13 +121,21 @@ export async function getThreadById(id: string): Promise<ThreadWithAuthor | null
 /** スレッドの投稿（古い順=会話の流れ） */
 export async function getThreadPosts(threadId: string): Promise<ThreadPostWithAuthor[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("thread_posts")
-    .select(`*, author:profiles!author_id(id, display_name, avatar_url, blocks, grade)`)
-    .eq("thread_id", threadId)
-    .order("created_at", { ascending: true });
-  if (error) throw error;
-  return (data ?? []).map(normalizeThreadPostRow);
+  // 1回の取得は最大1,000件。長いスレッドでも最後（新しいメッセージ）まで読む。
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from("thread_posts")
+      .select(`*, author:profiles!author_id(id, display_name, avatar_url, blocks, grade)`)
+      .eq("thread_id", threadId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return rows.map(normalizeThreadPostRow);
 }
 
 /** フォルダ直下のサブフォルダ一覧（RLS継承） */

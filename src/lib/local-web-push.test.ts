@@ -60,6 +60,24 @@ describe("local delivery acceptance", () => {
     expect(send).toHaveBeenCalledTimes(1); expect(database.drop).not.toHaveBeenCalled();
     expect(database.complete).toHaveBeenCalledWith(item.id, "uncertain", expect.objectContaining({ uncertain: 1 }));
   });
+  it("a failed subscription read closes this and later claimed entries instead of leaving them in flight", async () => {
+    const second = { ...item, id: "00000000-0000-4000-8000-000000000006" };
+    const database = { ...store(), claim: vi.fn(async () => [item, second]),
+      subscriptions: vi.fn(async () => { throw new Error("Subscriptions unavailable"); }) };
+    await expect(deliverLocalPush({ store: database, writable: async () => true, send: vi.fn() })).rejects.toThrow();
+    expect(database.complete).toHaveBeenCalledWith(item.id, "failed", expect.objectContaining({ sent: 0 }));
+    expect(database.complete).toHaveBeenCalledWith(second.id, "failed", expect.objectContaining({ sent: 0 }));
+  });
+  it("a completion error after sending marks the entry uncertain, never resendable", async () => {
+    const database = store();
+    database.complete = vi.fn().mockRejectedValueOnce(new Error("Completion not recorded")).mockResolvedValue(undefined);
+    await expect(deliverLocalPush({ store: database, writable: async () => true, send: async () => 201 })).rejects.toThrow();
+    expect(database.complete).toHaveBeenLastCalledWith(item.id, "uncertain", expect.objectContaining({ sent: 1 }));
+  });
+  it("record mentions open the record", () => {
+    expect(JSON.parse(localPushPayload({ ...item.record, type: "mention", reference_type: "record" })).data.url)
+      .toBe(`/timeline/record/${item.record.reference_id}`);
+  });
   it("read-only activation after delivery prevents cleanup/completion writes", async () => {
     const database = store(); let writable = true;
     await expect(deliverLocalPush({ store: database, writable: async () => writable,

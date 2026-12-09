@@ -450,7 +450,10 @@ function writeMiddleLongMenuRecord(data) {
       const raw = values[i][0];
       if (!raw) continue;
       const parsed = parseSheetDate(raw);
-      if (parsed === date || parsed.slice(5) === targetMonthDay) {
+      // 年まで書かれた日付（日付セル・yyyy/MM/dd）は年も一致する行だけ。年のない「4/1」だけ月日で探す。
+      const text = raw.toString().trim().split(' ')[0];
+      const hasYear = Object.prototype.toString.call(raw) === '[object Date]' || /^\d{4}[-/]/.test(text);
+      if (parsed === date || (!hasYear && parsed.slice(5) === targetMonthDay)) {
         rows.push(i);
       }
     }

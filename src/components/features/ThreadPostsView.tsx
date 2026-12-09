@@ -119,7 +119,9 @@ export function ThreadPostsView({
     if (error) {
       showToast("メッセージを送信できませんでした");
       setVisiblePosts((current) => current.filter((post) => post.id !== optimisticId));
-      setBody(submittedBody);
+      // 送信中に次の文を書き始めていたら、それを消さずに失敗した文を前に戻す。
+      setBody((current) => current.trim() ? `${submittedBody}
+${current}` : submittedBody);
       return;
     }
     setVisiblePosts((current) => current.map((post) => post.id === optimisticId ? { ...post, ...data } : post));

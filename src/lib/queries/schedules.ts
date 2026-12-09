@@ -72,7 +72,7 @@ export async function getUpcomingSchedulesWithAttendances(
     .map(normalizeScheduleRow)
     .filter(isPresent);
 }
-/** 出欠対象の今後の予定（出欠は別途取得） */
+/** 出欠対象の今後の予定（メニュー込み。出欠は別途取得） */
 export async function getAttendanceSchedules(
   viewerBlocks: Block[],
   canManage: boolean,
@@ -82,7 +82,19 @@ export async function getAttendanceSchedules(
   const today = jstToday();
   const { data, error } = await supabase
     .from("practice_schedules")
-    .select("*")
+    // ホームの「本日の予定」に、個人指定・短距離などアプリで書いたメニューも出す。
+    .select(`
+      *,
+      menus:practice_menus(
+        *,
+        author:profiles!author_id(id, display_name),
+        targets:practice_menu_targets(
+          menu_id,
+          user_id,
+          profile:profiles!user_id(id, display_name, avatar_url, blocks, grade)
+        )
+      )
+    `)
     .or(upcomingScheduleFilter(today, viewerBlocks, canManage))
     .in("schedule_type", ["practice", "meet", "event"])
     .order("schedule_date", { ascending: true })
@@ -90,7 +102,7 @@ export async function getAttendanceSchedules(
     .order("id")
     .limit(limit);
   if (error) throw new Error(`Failed to load attendance schedules: ${error.message}`);
-  return data ?? [];
+  return (data ?? []).map(normalizeScheduleRow).filter(isPresent);
 }
 
 /** 指定した予定群の出欠（profile 付き） */

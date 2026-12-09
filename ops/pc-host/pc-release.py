@@ -511,15 +511,20 @@ def switch(commit, execute):
     if unit_state('tuat-local-backup.service').get('ActiveState') == 'failed':
         print(json.dumps({'backupWasFailed': run(['journalctl', '-u', 'tuat-local-backup.service', '-n', '2', '--no-pager', '-o', 'cat'])[-300:]}))
         run(['systemctl', 'reset-failed', 'tuat-local-backup.service'])
-    install_files(new_files)
-    run(['systemctl', 'daemon-reload'])
-    run(['systemctl', 'start', 'tuat-local-app.service'])
-    if not wait_version(commit, 300):
+    try:
+        install_files(new_files)
+        run(['systemctl', 'daemon-reload'])
+        run(['systemctl', 'start', 'tuat-local-app.service'])
+        started = wait_version(commit, 300)
+    except Exception as error:  # A failed install/start must still roll back to the previous app.
+        print(json.dumps({'startFailed': str(error)[-300:]}))
+        started = False
+    if not started:
         print(json.dumps({'rollingBack': True}))
         subprocess.run(['systemctl', 'stop', 'tuat-local-app.service'])
         install_files(old_files)
-        run(['systemctl', 'daemon-reload'])
-        run(['systemctl', 'start', 'tuat-local-app.service'])
+        subprocess.run(['systemctl', 'daemon-reload'])
+        subprocess.run(['systemctl', 'start', 'tuat-local-app.service'])
         ok = wait_version(old_commit, 300)
         if ok:
             run(['systemctl', 'start', 'tuat-local-jobs.service'])

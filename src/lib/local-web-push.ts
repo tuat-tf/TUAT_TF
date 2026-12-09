@@ -36,8 +36,10 @@ export function localPushPayload(record: PushRecord): string {
     title = "スレッドに新しいメッセージ"; body = "参加中のスレッドにメッセージが届きました";
     url = record.reference_id ? `/notes/threads/${record.reference_id}` : "/notices#notifications";
   } else if (record.type === "mention") {
-    title = "メンションされました"; body = "つぶやきまたはストーリーであなたがメンションされました";
-    url = record.reference_id ? `/timeline/tweet/${record.reference_id}` : "/notices#notifications";
+    title = "メンションされました"; body = "投稿またはコメントであなたがメンションされました";
+    // Comment mentions point at the commented post: a practice record or a tweet.
+    const kind = record.reference_type === "record" ? "record" : "tweet";
+    url = record.reference_id ? `/timeline/${kind}/${record.reference_id}` : "/notices#notifications";
   }
   return JSON.stringify({ title, body, data: { url, notificationId: record.id } });
 }
@@ -80,10 +82,26 @@ export async function deliverLocalPush({ store, writable, send }: {
   await assertWritable();
   const items = await store.claim();
   const total: PushCounts = { sent: 0, dropped: 0, failed: 0, uncertain: 0 };
-  for (const item of items) {
+  // A claimed entry has no lease: if this run stops early, close every entry it still holds,
+  // or the backup keeps refusing to freeze ("Push dispatch remains in flight") on every later day.
+  let index = 0;
+  let current: PushCounts | null = null;
+  const closeRemaining = async () => {
+    for (let rest = index; rest < items.length; rest++) {
+      const counts = rest === index && current ? current : { sent: 0, dropped: 0, failed: 0, uncertain: 0 };
+      // Nothing was attempted for this entry: failed. Some sends were attempted: their result is unknown.
+      const attempted = counts.sent + counts.dropped + counts.failed + counts.uncertain > 0;
+      try { await store.complete(items[rest].id, attempted ? "uncertain" : "failed", counts); } catch { /* left claimed */ }
+    }
+  };
+  try {
+  for (; index < items.length; index++) {
+    const item = items[index];
+    current = null;
     await assertWritable();
     const subscriptions = await store.subscriptions(item.record);
     const counts: PushCounts = { sent: 0, dropped: 0, failed: 0, uncertain: 0 };
+    current = counts;
     for (const subscription of subscriptions) {
       await assertWritable();
       if (subscription.user_id !== item.record.user_id ||
@@ -105,6 +123,11 @@ export async function deliverLocalPush({ store, writable, send }: {
     await assertWritable();
     await store.complete(item.id, counts.uncertain ? "uncertain" : counts.failed ? "failed" : "delivered", counts);
     for (const name of ["sent", "dropped", "failed", "uncertain"] as const) total[name] += counts[name];
+  }
+  } catch (error) {
+    // Write protection means no DB write at all (existing contract); every other stop closes its entries.
+    if (!(error instanceof LocalPushReadOnly)) await closeRemaining();
+    throw error;
   }
   return { ok: total.failed === 0 && total.uncertain === 0, processed: items.length, ...total };
 }

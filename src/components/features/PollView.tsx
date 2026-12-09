@@ -215,10 +215,16 @@ export function PollView({
       ...item, voted_by_me: true, vote_count: item.vote_count + 1,
       voters: anonymous ? item.voters : [...item.voters.filter(v => v.profile_id !== userId), me],
     } : item));
+    let removed = false;
     try {
       if (removedIds.length && !await api.removeVotes(removedIds)) throw new Error("remove failed");
+      removed = removedIds.length > 0;
       if (!target.voted_by_me && !await api.addVote(optionId)) throw new Error("add failed");
     } catch {
+      // 単一選択の入れ替えで新しい票だけ失敗したら、外した元の票を入れ直す。
+      if (removed && !target.voted_by_me) {
+        for (const id of cleared) await api.addVote(id).catch(() => false);
+      }
       await reconcile(options.map(option => option.id));
       showToast("投票を保存できませんでした。通信状態を確認して、もう一度お試しください");
     } finally { pending.current = false; }

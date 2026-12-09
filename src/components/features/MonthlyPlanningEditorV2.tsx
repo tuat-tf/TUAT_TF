@@ -12,6 +12,8 @@ import { SegmentedControl } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { createClient } from "@/lib/supabase/client";
+import { getCurrentUserId } from "@/lib/supabase/client-auth";
+import { monthlyPlanningDraftKey, pendingPlanningDrafts } from "@/lib/monthly-planning-draft";
 import { BLOCKS, EDITABLE_BLOCK_ORDER } from "@/lib/constants";
 import type { AuthorMini, Block, PracticeMenu, PracticeSchedule, VenueRow } from "@/types";
 
@@ -28,6 +30,14 @@ type RowState = "dirty" | "saving" | "saved" | "error";
 type ScheduleScope = "all" | "middle_long" | "short";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+/** 端末に残した下書きは未保存の行として扱う（保存対象に入れる）。保存中・保存済みの行はそのまま。 */
+function markRestored(kind: "schedule" | "menu", local: Record<string, unknown>) {
+  return (current: Record<string, RowState>): Record<string, RowState> => ({
+    ...current,
+    ...Object.fromEntries(Object.keys(local).map((date) => [`${kind}:${date}`, current[`${kind}:${date}`] ?? "dirty"])),
+  });
+}
 
 function readStored<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -75,11 +85,15 @@ export const MonthlyPlanningEditorV2 = forwardRef<MonthlyPlanningEditorHandle, {
   const [showActiveOnly, setShowActiveOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedDates, setExpandedDates] = useState<string[]>([]);
+  const [draftUserId, setDraftUserId] = useState<string | null>(null);
 
   const monthKey = `${year}-${String(month).padStart(2, "0")}`;
   // 予定とメニューは同じ一覧で編集する。一覧の対象（全体・中長距離・短距離）が予定の読込先を決める。
   const activeScheduleScope: ScheduleScope = scheduleScope;
-  const localDraftKey = `track-app:monthly-planner:${monthKey}:${activeScheduleScope}`;
+  // 下書きはアカウントと宛先ごとに分ける。メニューはブロックと個人指定も鍵に含め、
+  // 別の部員宛てに切り替えたとき前の宛先の下書き（メニューID込み）を持ち込まない。
+  const scheduleDraftKey = draftUserId ? monthlyPlanningDraftKey(draftUserId, monthKey, `schedule:${activeScheduleScope}`, []) : null;
+  const menuDraftKey = draftUserId ? monthlyPlanningDraftKey(draftUserId, monthKey, `menu:${activeScheduleScope}:${block}`, targetIds) : null;
   const days = useMemo(() => Array.from({ length: new Date(year, month, 0).getDate() }, (_, index) => {
     const date = `${monthKey}-${String(index + 1).padStart(2, "0")}`;
     return { date, day: index + 1, weekday: WEEKDAYS[new Date(year, month - 1, index + 1).getDay()] };
@@ -87,6 +101,14 @@ export const MonthlyPlanningEditorV2 = forwardRef<MonthlyPlanningEditorHandle, {
   const sheetBackedCommonMenu = block === "middle_long" && targetIds.length === 0;
 
   useEffect(() => {
+    let active = true;
+    // 下書きの置き場所を分けるためだけに使う（権限の判定には使わない）。
+    void getCurrentUserId().then((id) => { if (active) setDraftUserId(id); }, () => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!scheduleDraftKey) return;
     let active = true;
     const supabase = createClient();
     const start = `${monthKey}-01`;
@@ -109,14 +131,17 @@ export const MonthlyPlanningEditorV2 = forwardRef<MonthlyPlanningEditorHandle, {
       const byDate: Record<string, PracticeSchedule> = {};
       const drafts: Record<string, ScheduleDraft> = {};
       rows.forEach((row) => { byDate[row.schedule_date] = row; drafts[row.schedule_date] = { id: row.id, time: row.meeting_time?.slice(0, 5) ?? "", venue: row.venue_name ?? row.location ?? "", note: row.note ?? "", scope: scopeOf(row.target_blocks) }; });
-      const local = readStored<{ schedules?: Record<string, ScheduleDraft> }>(localDraftKey, {});
-      setSchedules(byDate); setScheduleDrafts({ ...drafts, ...(local.schedules ?? {}) });
+      const local = readStored<{ schedules?: Record<string, ScheduleDraft> }>(scheduleDraftKey, {}).schedules ?? {};
+      setSchedules(byDate); setScheduleDrafts({ ...drafts, ...local });
+      setRowStates(markRestored("schedule", local));
       setMembers((memberResult.data ?? []) as AuthorMini[]); setVenues((venueResult.data ?? []) as VenueRow[]);
     });
     return () => { active = false; };
-  }, [activeScheduleScope, localDraftKey, month, monthKey, year]);
+  }, [activeScheduleScope, scheduleDraftKey, month, monthKey, year]);
 
   useEffect(() => {
+    if (!menuDraftKey) return;
+    const storedKey: string = menuDraftKey;
     let active = true;
     const scheduleRows = Object.values(schedules);
     const scheduleIds = scheduleRows.map((schedule) => schedule.id);
@@ -175,8 +200,10 @@ export const MonthlyPlanningEditorV2 = forwardRef<MonthlyPlanningEditorHandle, {
         }
       }
       if (!active) return;
-      const local = readStored<{ menus?: Record<string, MenuDraft> }>(localDraftKey, {});
-      setMenuDrafts({ ...drafts, ...(local.menus ?? {}) });
+      const local = readStored<{ menus?: Record<string, MenuDraft> }>(storedKey, {}).menus ?? {};
+      // 保存済みのメニューIDは読み込んだ値を使う（端末の下書きは同じ宛先のものだけ）。
+      setMenuDrafts({ ...drafts, ...Object.fromEntries(Object.entries(local).map(([date, draft]) => [date, { ...draft, id: drafts[date]?.id ?? draft.id }])) });
+      setRowStates(markRestored("menu", local));
       if (sheetBackedCommonMenu) {
         setExpandedDates(Object.entries(drafts)
           .filter(([, draft]) => !!(draft.pace || draft.remark || draft.supplement))
@@ -186,14 +213,32 @@ export const MonthlyPlanningEditorV2 = forwardRef<MonthlyPlanningEditorHandle, {
 
     void loadMenus();
     return () => { active = false; };
-  }, [block, localDraftKey, month, schedules, sheetBackedCommonMenu, targetIds]);
+  }, [block, menuDraftKey, month, schedules, sheetBackedCommonMenu, targetIds]);
   useEffect(() => {
     if (!Object.values(rowStates).some((state) => state === "dirty" || state === "error")) return;
-    const timer = window.setTimeout(() => {
-      localStorage.setItem(localDraftKey, JSON.stringify({ schedules: scheduleDrafts, menus: menuDrafts }));
-    }, 250);
+    const timer = window.setTimeout(storeDrafts, 250);
     return () => window.clearTimeout(timer);
-  }, [localDraftKey, menuDrafts, rowStates, scheduleDrafts]);
+  });
+
+  /** 未保存の行だけを、今の宛先の鍵に書く。 */
+  function storeDrafts() {
+    for (const [key, kind, drafts] of [[scheduleDraftKey, "schedule", scheduleDrafts], [menuDraftKey, "menu", menuDrafts]] as const) {
+      if (!key) continue;
+      const pending = pendingPlanningDrafts<unknown>(drafts, rowStates, kind);
+      if (Object.keys(pending).length) localStorage.setItem(key, JSON.stringify(kind === "schedule" ? { schedules: pending } : { menus: pending }));
+    }
+  }
+  function clearStoredDrafts() {
+    if (scheduleDraftKey) localStorage.removeItem(scheduleDraftKey);
+    if (menuDraftKey) localStorage.removeItem(menuDraftKey);
+  }
+  /** メニューの宛先（ブロック・個人指定）を変える前に、今の宛先の下書きを退避して画面から外す。 */
+  function switchMenuTarget(apply: () => void) {
+    storeDrafts();
+    setMenuDrafts({});
+    setRowStates((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith("menu:"))));
+    apply();
+  }
 
   function moveMonth(delta: number) { const next = new Date(year, month - 1 + delta, 1); setYear(next.getFullYear()); setMonth(next.getMonth() + 1); setRowStates({}); setMenuDrafts({}); }
   function stateKey(kind: "schedule" | "menu", date: string) { return `${kind}:${date}`; }
@@ -238,8 +283,9 @@ export const MonthlyPlanningEditorV2 = forwardRef<MonthlyPlanningEditorHandle, {
         return null;
       }
     }
-    const payload = { schedule_date: date, schedule_type: "practice", meeting_time: draft.time || null, venue_name: draft.venue || null, ...venueDetails(venues, draft.venue || null), note: draft.note || null, target_blocks: blocksOf(scope) };
-    const result = draft.id ? await supabase.from("practice_schedules").update(payload).eq("id", draft.id).select("*").single() : await supabase.from("practice_schedules").insert({ ...payload, created_by: userId }).select("*").single();
+    // 種類（大会・行事など）は新規作成のときだけ決める。既存の予定の時間や場所を直しても種類は変えない。
+    const payload = { schedule_date: date, meeting_time: draft.time || null, venue_name: draft.venue || null, ...venueDetails(venues, draft.venue || null), note: draft.note || null, target_blocks: blocksOf(scope) };
+    const result = draft.id ? await supabase.from("practice_schedules").update(payload).eq("id", draft.id).select("*").single() : await supabase.from("practice_schedules").insert({ ...payload, schedule_type: "practice", created_by: userId }).select("*").single();
     if ((result.error && !result.error.code) || (!result.error && !result.data)) throw new Error("Schedule save result unknown");
     if (result.error) { setRowStates((current) => ({ ...current, [stateKey("schedule", date)]: "error" })); return null; }
     const saved = result.data as PracticeSchedule; setSchedules((current) => ({ ...current, [date]: saved })); setScheduleDrafts((current) => ({ ...current, [date]: { ...current[date], id: saved.id, scope: scopeOf(saved.target_blocks) } })); setRowStates((current) => ({ ...current, [stateKey("schedule", date)]: "saved" })); return saved;
@@ -341,7 +387,7 @@ export const MonthlyPlanningEditorV2 = forwardRef<MonthlyPlanningEditorHandle, {
         if (failedScheduleDates.has(date) || !await saveMenu(date, savedSchedules.get(date))) failed++;
       }
       if (failed) setError(`${failed}件を保存できませんでした。赤い行を確認してください。`);
-      else { localStorage.removeItem(localDraftKey); }
+      else { clearStoredDrafts(); }
       return failed === 0;
     } catch {
       setUncertainSave(true);
@@ -385,8 +431,8 @@ export const MonthlyPlanningEditorV2 = forwardRef<MonthlyPlanningEditorHandle, {
     return STATE_PRIORITY.find((state) => states.includes(state));
   }
   function changeScope(next: ScheduleScope) {
-    if (hasDirtyChanges) localStorage.setItem(localDraftKey, JSON.stringify({ schedules: scheduleDrafts, menus: menuDrafts }));
-    setScheduleScope(next); setSchedules({}); setScheduleDrafts({}); setRowStates({});
+    storeDrafts();
+    setScheduleScope(next); setSchedules({}); setScheduleDrafts({}); setMenuDrafts({}); setRowStates({});
     // 中長距離・短距離の一覧では、そのブロックのメニューを書く。全体の一覧だけ設定で選ぶ。
     if (next !== "all") setBlock(next);
   }
@@ -412,8 +458,8 @@ export const MonthlyPlanningEditorV2 = forwardRef<MonthlyPlanningEditorHandle, {
         <ChevronDown size={16} aria-hidden="true" className={`shrink-0 text-muted transition-transform ${settingsOpen ? "rotate-180" : ""}`} />
       </button>
       {settingsOpen && <div className="space-y-3 border-t border-separator p-3">
-        {scheduleScope === "all" && <Select value={block} onValueChange={(value) => setBlock(value as Block)} ariaLabel="メニューのブロック" options={EDITABLE_BLOCK_ORDER.map((item) => ({ value: item, label: BLOCKS[item].label }))} />}
-        <PersonPicker people={members} value={targetIds} onChange={setTargetIds} label="個人指定（空ならブロック全体）" />
+        {scheduleScope === "all" && <Select value={block} onValueChange={(value) => switchMenuTarget(() => setBlock(value as Block))} ariaLabel="メニューのブロック" options={EDITABLE_BLOCK_ORDER.map((item) => ({ value: item, label: BLOCKS[item].label }))} />}
+        <PersonPicker people={members} value={targetIds} onChange={(next) => switchMenuTarget(() => setTargetIds(next))} label="個人指定（空ならブロック全体）" />
         {sheetBackedCommonMenu ? (
           <p className="rounded-xl bg-accent/5 px-3 py-2 text-xs text-muted">
             中長距離のブロック全体メニューは、GASを通して月別スプレッドシートへ保存します。
@@ -505,7 +551,7 @@ export const MonthlyPlanningEditorV2 = forwardRef<MonthlyPlanningEditorHandle, {
       <p>保存結果を確認できませんでした。予定一覧の予定とメニューを確認してください</p>
       <Button type="button" variant="outline" asChild><a href="/schedule" target="_blank" rel="noreferrer">予定一覧を確認</a></Button>
       <Button type="button" variant="outline" onClick={() => {
-        localStorage.removeItem(localDraftKey); setRowStates({}); setUncertainSave(false); onClose?.();
+        clearStoredDrafts(); setRowStates({}); setUncertainSave(false); onClose?.();
       }}>結果を確認して、今回の入力を終了</Button>
     </div>}
   </div>;
