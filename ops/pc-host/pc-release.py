@@ -109,6 +109,33 @@ def load_runtime_module(release):
     return module
 
 
+OS_PINS = {'setprivSha256': '/usr/bin/setpriv', 'unshareSha256': '/usr/bin/unshare', 'mountSha256': '/usr/bin/mount'}
+
+
+def refresh_os_pins(text):
+    """Re-pin the sandbox's util-linux tools after an Ubuntu update, only if dpkg vouches for the files.
+
+    The app refuses to start when these digests change (2026-12-09: unattended-upgrade to util-linux 2.39.3-9ubuntu6.7).
+    """
+    config = json.loads(text)
+    for key, path in OS_PINS.items():
+        old = config.get(key)
+        if not isinstance(old, str):
+            continue
+        new = sha_file(path)
+        if new == old:
+            continue
+        owner = subprocess.run(['dpkg-query', '-S', path], capture_output=True, text=True, check=False)
+        need(owner.returncode == 0, f'{path} is not owned by a package; refusing to re-pin it')
+        package = owner.stdout.split(':', 1)[0].strip()
+        check = subprocess.run(['dpkg', '--verify', package], capture_output=True, text=True, check=False)
+        need(check.returncode == 0 and path not in check.stdout, f'{path} differs from package {package}; refusing to re-pin it')
+        need(text.count(old) == 1, f'{key} pin is not unique in config')
+        text = text.replace(old, new)
+        print(json.dumps({'repinned': path, 'package': package}))
+    return text
+
+
 def generate(prev_runtime_text, prev_units, prev_inst, new_commit, release, out):
     """Write a complete installation for `release` into `out`.
 
@@ -139,7 +166,7 @@ def generate(prev_runtime_text, prev_units, prev_inst, new_commit, release, out)
             continue
         mode = stat.S_IMODE(p.stat().st_mode)
         if name in CONFIGS:
-            put(name, swap.text(p.read_text()), mode)
+            put(name, refresh_os_pins(swap.text(p.read_text())), mode)
         elif name.endswith('.key') or name in ('offsite.env', 'key-recovery-evidence.json'):
             put(name, p.read_bytes(), mode)
         else:
