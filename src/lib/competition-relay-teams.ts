@@ -4,6 +4,8 @@
 export interface RelayLeg {
   leg: number;
   runner: string;
+  /** 代わりに走った人へ直したときの、公式記録上の名前。直していなければ null。 */
+  official_runner: string | null;
   split_s: number | null;
   split_rank: number | null;
   leg_s: number | null;
@@ -29,10 +31,17 @@ export function readRelayLegs(value: unknown): RelayLeg[] {
     .map((v) => ({
       leg: v.leg as number,
       runner: typeof v.runner === "string" ? v.runner : "",
+      official_runner: typeof v.official_runner === "string" ? v.official_runner : null,
       split_s: num(v.split_s),
       split_rank: num(v.split_rank),
       leg_s: num(v.leg_s),
       leg_rank: num(v.leg_rank),
     }))
     .sort((a, b) => a.leg - b.leg);
+}
+
+/** 選手名の入力を確かめる。空白を除いて1〜30文字。正しければ整えた名前、だめなら null。 */
+export function normalizeRunnerName(text: string) {
+  const name = text.replace(/\s+/g, " ").trim();
+  return name.length >= 1 && name.length <= 30 ? name : null;
 }

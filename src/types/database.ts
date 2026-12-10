@@ -2477,6 +2477,10 @@ export type Database = {
         Returns: string
       }
       is_admin: { Args: never; Returns: boolean }
+      set_relay_leg_runner: {
+        Args: { leg_in: number; runner_in: string; team_id_in: string }
+        Returns: number
+      }
       set_like_state: {
         Args: {
           desired_liked: boolean

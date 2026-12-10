@@ -23,6 +23,8 @@ import {
 import { sortCompetitionEvents } from "@/lib/competition-goals";
 import { formatResultLeg } from "@/lib/competition-result-input";
 import { isObCompetition } from "@/lib/ob-meet";
+import { getCurrentProfile } from "@/lib/supabase/auth";
+import { permissionsOf } from "@/lib/permissions";
 
 /**
  * 大会のページ。結果の見せ場所は1つにする（2026-09-25 オーナー確定）。
@@ -39,9 +41,10 @@ export default async function CompetitionPage({
   if (!competition) notFound();
 
   const hasProgram = Boolean(competition.program_source_url) || isObCompetition(id);
-  const [[results, events], relayTeams] = await Promise.all([
+  const [[results, events], relayTeams, profile] = await Promise.all([
     hasProgram ? Promise.resolve([[], []] as [Awaited<ReturnType<typeof getCompetitionResults>>, Awaited<ReturnType<typeof getCompetitionEvents>>]) : Promise.all([getCompetitionResults(competition), getCompetitionEvents()]),
     getCompetitionRelayTeams(id),
+    getCurrentProfile(),
   ]);
   const ordered = sortCompetitionEvents(events);
   const groups = ordered
@@ -97,7 +100,7 @@ export default async function CompetitionPage({
           </Link>
         </Card>
 
-        {relayTeams.length > 0 && <CompetitionRelayTeams teams={relayTeams} />}
+        {relayTeams.length > 0 && <CompetitionRelayTeams teams={relayTeams} canEdit={permissionsOf(profile.roles).manageSystem} />}
 
         {hasProgram ? (
           <p className="text-caption">

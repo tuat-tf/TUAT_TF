@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRelaySeconds, readRelayLegs } from "./competition-relay-teams";
+import { formatRelaySeconds, normalizeRunnerName, readRelayLegs } from "./competition-relay-teams";
 
 describe("formatRelaySeconds", () => {
   it("formats leg and total times", () => {
@@ -19,5 +19,16 @@ describe("readRelayLegs", () => {
       { leg: 1, runner: "A", split_s: 1421, split_rank: 16, leg_s: 1421, leg_rank: 16 },
     ]).map((l) => [l.leg, l.runner])).toEqual([[1, "A"], [2, "B"]]);
     expect(readRelayLegs(null)).toEqual([]);
+  });
+});
+
+describe("normalizeRunnerName", () => {
+  it("trims and limits the name", () => {
+    expect(normalizeRunnerName("  山田　太郎 ")).toBe("山田 太郎");
+    expect(normalizeRunnerName("   ")).toBeNull();
+    expect(normalizeRunnerName("あ".repeat(31))).toBeNull();
+  });
+  it("keeps the official name when present", () => {
+    expect(readRelayLegs([{ leg: 1, runner: "代走", official_runner: "記録名" }])[0].official_runner).toBe("記録名");
   });
 });
