@@ -5,10 +5,12 @@ import { ChevronRight, ListOrdered, Target } from "lucide-react";
 import { SubHeader } from "@/components/layout/SubHeader";
 import { Card } from "@/components/ui/card";
 import { CompetitionResults } from "@/components/features/CompetitionResults";
+import { CompetitionRelayTeams } from "@/components/features/CompetitionRelayTeams";
 import type { ParsedProgramRow } from "@/lib/competition-program";
 import {
   getCompetitionById,
   getCompetitionEvents,
+  getCompetitionRelayTeams,
   getCompetitionResults,
 } from "@/lib/queries";
 import {
@@ -37,9 +39,10 @@ export default async function CompetitionPage({
   if (!competition) notFound();
 
   const hasProgram = Boolean(competition.program_source_url) || isObCompetition(id);
-  const [results, events] = hasProgram
-    ? [[], []]
-    : await Promise.all([getCompetitionResults(competition), getCompetitionEvents()]);
+  const [[results, events], relayTeams] = await Promise.all([
+    hasProgram ? Promise.resolve([[], []] as [Awaited<ReturnType<typeof getCompetitionResults>>, Awaited<ReturnType<typeof getCompetitionEvents>>]) : Promise.all([getCompetitionResults(competition), getCompetitionEvents()]),
+    getCompetitionRelayTeams(id),
+  ]);
   const ordered = sortCompetitionEvents(events);
   const groups = ordered
     .map((event) => ({
@@ -94,11 +97,13 @@ export default async function CompetitionPage({
           </Link>
         </Card>
 
+        {relayTeams.length > 0 && <CompetitionRelayTeams teams={relayTeams} />}
+
         {hasProgram ? (
           <p className="text-caption">
             {competition.program_source_url ? "結果は公式の速報から取得しています。" : "結果は大会の記録から表示しています。"}
           </p>
-        ) : (
+        ) : relayTeams.length > 0 && results.length === 0 ? null : (
           <>
           <p className="section-label">結果（{results.length}件）</p>
           <CompetitionResults rows={groups.flatMap((group, index) => [...new Set(group.rows.map(r => r.recorded_on ?? competition.starts_on))].map(date => ({

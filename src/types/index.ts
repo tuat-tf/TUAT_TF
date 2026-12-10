@@ -607,6 +607,20 @@ export interface CompetitionProgramEntryRow {
   created_at: string;
 }
 
+/** 駅伝のチーム結果1件（公式記録から管理者が入れる） */
+export interface CompetitionRelayTeamRow {
+  id: string;
+  competition_id: string;
+  division: string;
+  team_name: string;
+  bib: string | null;
+  place: number | null;
+  total_s: number | null;
+  legs: import("@/lib/competition-relay-teams").RelayLeg[];
+  sort_order: number;
+  created_at: string;
+}
+
 export interface WeeklyRankingRow {
   id: string;
   display_name: string;

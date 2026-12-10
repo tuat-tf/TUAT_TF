@@ -69,6 +69,7 @@ const lists = [
   ["competitions", () => competitions.getCompetitions(), []],
   ["competition_events", () => competitions.getCompetitionEvents(), []],
   ["competition_program_entries", () => competitions.getCompetitionProgramEntries("meet"), []],
+  ["competition_relay_teams", () => competitions.getCompetitionRelayTeams("meet"), []],
 ] as const;
 
 describe("list fetch failures and legitimate empty data", () => {

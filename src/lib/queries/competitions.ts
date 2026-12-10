@@ -6,9 +6,11 @@ import { competitionDays, isTypedResultOf } from "@/lib/competition-days";
 import { jstToday, shiftMonth } from "@/lib/date";
 import { finishedHomeCompetitions, isCompetitionFinished, selectHomeCompetition } from "@/lib/competition-lifecycle";
 import { readCompetitionProgramEntries } from "@/lib/competition-program-query";
+import { readRelayLegs } from "@/lib/competition-relay-teams";
 import type {
   CompetitionRow,
   CompetitionGoalRow,
+  CompetitionRelayTeamRow,
   PersonalBestRow,
   PbRecord,
 } from "@/types";
@@ -129,6 +131,19 @@ export async function getUnregisteredEventNames() {
 export async function getCompetitionProgramEntries(competitionId: string) {
   const supabase = await createClient();
   return readCompetitionProgramEntries(supabase, competitionId);
+}
+
+/** 駅伝のチーム結果（部門・順位の順）。区間は区の順に並べ直す。 */
+export async function getCompetitionRelayTeams(competitionId: string) {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("competition_relay_teams")
+    .select("*")
+    .eq("competition_id", competitionId)
+    .order("sort_order")
+    .order("place", { nullsFirst: false });
+  if (error) throw error;
+  return (data ?? []).map((row) => ({ ...row, legs: readRelayLegs(row.legs) })) as CompetitionRelayTeamRow[];
 }
 
 export async function getCompetitionById(id: string) {

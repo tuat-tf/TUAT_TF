@@ -210,6 +210,53 @@ export type Database = {
           },
         ]
       }
+      competition_relay_teams: {
+        Row: {
+          bib: string | null
+          competition_id: string
+          created_at: string
+          division: string
+          id: string
+          legs: Json
+          place: number | null
+          sort_order: number
+          team_name: string
+          total_s: number | null
+        }
+        Insert: {
+          bib?: string | null
+          competition_id: string
+          created_at?: string
+          division: string
+          id?: string
+          legs?: Json
+          place?: number | null
+          sort_order?: number
+          team_name: string
+          total_s?: number | null
+        }
+        Update: {
+          bib?: string | null
+          competition_id?: string
+          created_at?: string
+          division?: string
+          id?: string
+          legs?: Json
+          place?: number | null
+          sort_order?: number
+          team_name?: string
+          total_s?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "competition_relay_teams_competition_id_fkey"
+            columns: ["competition_id"]
+            isOneToOne: false
+            referencedRelation: "competitions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       competition_result_links: {
         Row: {
           competition_id: string
