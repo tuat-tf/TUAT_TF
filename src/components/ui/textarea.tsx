@@ -76,7 +76,7 @@ export const Textarea = React.forwardRef<
 });
 Textarea.displayName = "Textarea";
 
-function scrollParent(node: HTMLElement): HTMLElement | null {
+export function scrollParent(node: HTMLElement): HTMLElement | null {
   for (let element = node.parentElement; element; element = element.parentElement) {
     const { overflowY } = getComputedStyle(element);
     if (overflowY === "auto" || overflowY === "scroll") return element;

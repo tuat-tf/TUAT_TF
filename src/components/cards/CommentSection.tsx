@@ -6,6 +6,7 @@ import { Avatar } from "@/components/common/Avatar";
 import { CommentLikeButton } from "@/components/cards/CommentLikeButton";
 import { MentionText } from "@/components/common/MentionText";
 import { Textarea } from "@/components/ui/textarea";
+import { useFocusAnchor } from "@/components/ui/use-focus-anchor";
 import { Button } from "@/components/ui/button";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -103,21 +104,24 @@ export function CommentSection({
     };
   }, [targetId, targetType]);
 
+  // 入力欄の上に候補が出る・絞られる・閉じるとき、入力欄を画面上の同じ位置に保つ。
+  const keepInputInPlace = useFocusAnchor();
   const [membersFailed, setMembersFailed] = useState(false);
   const loadMembers = useCallback(() => {
     if (membersRequested.current) return;
     membersRequested.current = true;
     setMembersFailed(false);
-    const failed = () => { membersRequested.current = false; setMembersFailed(true); };
+    const failed = () => { keepInputInPlace(); membersRequested.current = false; setMembersFailed(true); };
     void Promise.resolve(createClient().from("profiles").select("id, display_name, mention_reading").eq("status", "active").order("display_name"))
-      .then(({ data, error: readError }) => { if (readError) failed(); else setMembers(data ?? []); })
+      .then(({ data, error: readError }) => { if (readError) failed(); else { keepInputInPlace(); setMembers(data ?? []); } })
       .catch(failed);
-  }, []);
+  }, [keepInputInPlace]);
   useEffect(() => {
     if (mentionQuery !== null) loadMembers();
   }, [mentionQuery, loadMembers]);
   const suggestions = mentionQuery === null || !members ? [] : members.filter(member => member.id !== currentUser.id && matchesMention(member, mentionQuery)).slice(0, 6);
   function selectMention(member: { id: string; display_name: string }) {
+    keepInputInPlace();
     hashtag.replace(completeMention(text, hashtag.caret, member.display_name));
     setMentionIds(ids => ids.includes(member.id) ? ids : [...ids, member.id]);
   }
@@ -354,7 +358,7 @@ export function CommentSection({
         </div>
       )}
 
-      <HashtagSuggestions items={hashtag.suggestions} onSelect={hashtag.select} className="mt-2" />
+      <HashtagSuggestions items={hashtag.suggestions} onSelect={(tag) => { keepInputInPlace(); hashtag.select(tag); }} className="mt-2" />
 
       <div className="mt-3 flex min-w-0 items-end gap-2">
         <HashtagTextarea
@@ -365,8 +369,8 @@ export function CommentSection({
           maxLength={500}
           placeholder="コメントを入力"
           value={text}
-          onChange={(event) => { setText(event.target.value); hashtag.track(event); }}
-          onSelect={hashtag.track}
+          onChange={(event) => { keepInputInPlace(); setText(event.target.value); hashtag.track(event); }}
+          onSelect={(event) => { keepInputInPlace(); hashtag.track(event); }}
           wrapperClassName="flex-1"
           className="min-h-11 py-2.5"
         />

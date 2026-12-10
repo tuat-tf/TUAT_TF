@@ -1,6 +1,7 @@
 "use client";
 import { OCTOBER_START, type SheetTransition } from "@/lib/sheet-period";
 
+import { useFocusAnchor } from "@/components/ui/use-focus-anchor";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useState, useId, useRef } from "react";
 
 import { useRouter } from "next/navigation";
@@ -144,6 +145,8 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
   useImperativeHandle(ref, () => ({ save: () => { void submit(); }, discardDraft: () => postDraft.finish() }));
   // 新規作成モードでその日の記録が既にあるか（1日1記録ルール。見つかったら編集扱いでフォームへ読み込む）
   const [hasExistingSameDay, setHasExistingSameDay] = useState(false);
+  // 保存済みの記録が遅れて届き上の欄が伸びても、選んだ欄を画面上の同じ位置に保つ。
+  const keepFocusedInPlace = useFocusAnchor();
 
   // カスタム項目（プロフィールで設定したもの）。フォームに動的に追加する。
   // 呼び出し側が取得済みプロフィールから渡していれば、それを使い再フェッチしない。
@@ -249,6 +252,7 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
       .then(({ data }) => {
         if (!active) return;
         const found = data as PracticeRecord | null;
+        keepFocusedInPlace();
         setHasExistingSameDay(!!found);
         const nextDraft = recordDraftValues(found, date);
         const applyFieldSet = () => {
@@ -286,7 +290,7 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
     return () => {
       active = false;
     };
-  }, [date, editing, systemRecordForm, userId, recordFields, sheetTransition, reloadKey]);
+  }, [date, editing, systemRecordForm, userId, recordFields, sheetTransition, reloadKey, keepFocusedInPlace]);
 
   function buildCustom(): Record<string, string | number | null> {
     const out: Record<string, string | number | null> = { ...(record?.custom ?? {}) };
