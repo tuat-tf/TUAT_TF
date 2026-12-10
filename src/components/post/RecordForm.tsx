@@ -16,8 +16,9 @@ import { recordFieldsFromJson } from "@/lib/profile-normalize";
 import { Textarea } from "@/components/ui/textarea";
 import { HashtagField } from "@/components/post/HashtagTextarea";
 import { DraftRestoredNotice } from "@/components/post/DraftRestoredNotice";
+import { format, parseISO } from "date-fns";
 import { usePostDraft } from "@/hooks/use-post-draft";
-import { readPostDraft } from "@/lib/post-drafts";
+import { listPostDrafts, readPostDraft, type PostDraft } from "@/lib/post-drafts";
 import { isRecordHashtagField } from "@/lib/hashtags";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -119,7 +120,12 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
   const editing = !!record;
 
   // 新規作成では、閉じる前の書きかけ（端末の下書き）があれば続きから開く。記録カードからの編集は対象外。
-  const [restored, setRestored] = useState(() => editing ? null : readPostDraft<RecordDraftValues>("record", userId));
+  // 下書きは日付ごとに残る。開いたときは、最後に書いていた日の続きから。
+  const [restored, setRestored] = useState<PostDraft<RecordDraftValues> | null>(() => editing ? null : listPostDrafts<RecordDraftValues>("record", userId, (values) => values.date)[0] ?? null);
+  /** ほかに下書きが残っている日（今の日付を除く）。 */
+  const [draftDates, setDraftDates] = useState<string[]>([]);
+  /** 下書きと保存済みの記録を読み終えた日付。読み終えるまでは、その日の下書きを書きも消しもしない。 */
+  const [loadedDate, setLoadedDate] = useState<string | null>(null);
   const [initial] = useState(() => restored?.values ?? recordDraftValues(record, record?.recorded_date ?? jstToday()));
   const [date, setDate] = useState(initial.date);
   const [dist, setDist] = useState<IntensityValues>(initial.dist);
@@ -201,16 +207,33 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
     date, dist, actualDistance, strides, resultText, strengthText, menuText, focusText, memo, condition, customValues,
   }), [actualDistance, condition, customValues, date, dist, focusText, memo, menuText, resultText, strengthText, strides]);
   // 保存済みの記録と同じ内容なら下書きは要らない（開き直せば記録から読み込まれる）。
-  const postDraft = usePostDraft("record", editing ? null : userId, draftValues, !dirty);
+  const postDraft = usePostDraft("record", editing ? null : userId, draftValues, !dirty, { slot: date, hold: loadedDate !== date });
   function applyValues(values: RecordDraftValues) {
     setDist(values.dist); setActualDistance(values.actualDistance); setStrides(values.strides);
     setResultText(values.resultText); setStrengthText(values.strengthText); setMenuText(values.menuText);
     setFocusText(values.focusText); setMemo(values.memo); setCondition(values.condition); setCustomValues(values.customValues);
   }
+  /**
+   * 日付を切り替える。切り替える前の日の書きかけは、その日の下書きに残る（usePostDraft）。
+   * 切り替えた先の日に下書きがあれば、端末にあるのですぐその続きを開く。保存済みの記録は比較の基準にだけ使う。
+   */
+  function changeDate(next: string) {
+    const dayDraft = editing ? null : readPostDraft<RecordDraftValues>("record", userId, Date.now(), next);
+    setDate(next);
+    if (dayDraft && dayDraft.values.date === next) {
+      applyValues(dayDraft.values);
+      setRestored(dayDraft);
+      restoredDateRef.current = next;
+    } else {
+      setRestored(null);
+      restoredDateRef.current = null;
+    }
+  }
   /** 復元した下書きを捨て、その日の保存済みの記録（なければ空）から書き直す。 */
   function discardRestored() {
     postDraft.clear();
     setRestored(null);
+    setLoadedDate(null);
     restoredDateRef.current = null;
     appliedDateRef.current = null;
     applyValues(recordDraftValues(null, date));
@@ -253,6 +276,9 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
         if (!active) return;
         const found = data as PracticeRecord | null;
         keepFocusedInPlace();
+        setLoadedDate(date);
+        setDraftDates(listPostDrafts<RecordDraftValues>("record", userId, (values) => values.date)
+          .map((draft) => draft.slot).filter((slot) => slot !== date && slot <= jstToday()).sort());
         setHasExistingSameDay(!!found);
         const nextDraft = recordDraftValues(found, date);
         const applyFieldSet = () => {
@@ -473,8 +499,19 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
           type="date"
           value={date}
           max={jstToday()}
-          onChange={(event) => setDate(event.target.value)}
+          onChange={(event) => changeDate(event.target.value)}
         />
+        {!editing && draftDates.some((draftDate) => draftDate !== date) && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-caption text-muted2">
+            <span>ほかの日の下書き</span>
+            {draftDates.filter((draftDate) => draftDate !== date).map((draftDate) => (
+              <button key={draftDate} type="button" data-ui-action="text" onClick={() => changeDate(draftDate)}
+                className="min-h-8 rounded-full border border-separator px-2.5 font-semibold text-accent">
+                {format(parseISO(draftDate), "M/d")}
+              </button>
+            ))}
+          </div>
+        )}
         {!editing && hasExistingSameDay && (
           <p className="text-caption text-muted2 mt-1">
             この日の記録は既にあります。内容を読み込みました（保存すると更新されます）

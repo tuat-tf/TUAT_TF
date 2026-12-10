@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearPostDraft, postDraftKey, readPostDraft, writePostDraft } from "./post-drafts";
+import { clearPostDraft, listPostDrafts, postDraftKey, readPostDraft, writePostDraft } from "./post-drafts";
 
 const store = new Map<string, string>();
 
@@ -10,6 +10,8 @@ beforeEach(() => {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => { store.set(key, value); },
       removeItem: (key: string) => { store.delete(key); },
+      get length() { return store.size; },
+      key: (index: number) => [...store.keys()][index] ?? null,
     },
   });
 });
@@ -43,5 +45,32 @@ describe("post drafts on this device", () => {
     expect(() => writePostDraft("tweet", "member-a", { content: "x" })).not.toThrow();
     expect(readPostDraft("tweet", "member-a")).toBeNull();
     expect(() => clearPostDraft("tweet", "member-a")).not.toThrow();
+  });
+
+  it("keeps practice record drafts per day and lists them newest first", () => {
+    const dateOf = (values: { date: string; memo: string }) => values.date;
+    writePostDraft("record", "member-a", { date: "2026-12-08", memo: "8日" }, 1000, "2026-12-08");
+    writePostDraft("record", "member-a", { date: "2026-12-09", memo: "9日" }, 2000, "2026-12-09");
+    writePostDraft("record", "member-b", { date: "2026-12-09", memo: "別の人" }, 3000, "2026-12-09");
+    expect(readPostDraft("record", "member-a", 2500, "2026-12-08")?.values).toEqual({ date: "2026-12-08", memo: "8日" });
+    expect(listPostDrafts("record", "member-a", dateOf, 2500).map((draft) => [draft.slot, draft.values.memo]))
+      .toEqual([["2026-12-09", "9日"], ["2026-12-08", "8日"]]);
+    // Clearing one day leaves the others.
+    clearPostDraft("record", "member-a", "2026-12-09");
+    expect(listPostDrafts("record", "member-a", dateOf, 2500).map((draft) => draft.slot)).toEqual(["2026-12-08"]);
+    // Old ones expire per day too.
+    expect(listPostDrafts("record", "member-a", dateOf, 1000 + 15 * 86_400_000)).toEqual([]);
+  });
+
+  it("moves the earlier single record draft to its own day", () => {
+    const dateOf = (values: { date: string; memo: string }) => values.date;
+    writePostDraft("record", "member-a", { date: "2026-12-07", memo: "以前の下書き" }, 1000);
+    writePostDraft("record", "member-a", { date: "2026-12-07", memo: "古い日別" }, 500, "2026-12-07");
+    expect(listPostDrafts("record", "member-a", dateOf, 2000).map((draft) => [draft.slot, draft.values.memo]))
+      .toEqual([["2026-12-07", "以前の下書き"]]);
+    expect(store.has(postDraftKey("record", "member-a"))).toBe(false);
+    // A newer per-day draft is not replaced by the older single one.
+    writePostDraft("record", "member-a", { date: "2026-12-07", memo: "古い1件" }, 100);
+    expect(listPostDrafts("record", "member-a", dateOf, 2000)[0].values.memo).toBe("以前の下書き");
   });
 });
