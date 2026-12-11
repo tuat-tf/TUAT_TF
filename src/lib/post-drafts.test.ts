@@ -29,7 +29,7 @@ describe("post drafts on this device", () => {
 
   it("clears a draft and drops ones older than two weeks", () => {
     writePostDraft("tweet", "member-a", { content: "古い" }, 0);
-    expect(readPostDraft("tweet", "member-a", 15 * 86_400_000)).toBeNull();
+    expect(readPostDraft("tweet", "member-a", 61 * 86_400_000)).toBeNull();
     expect(store.has(postDraftKey("tweet", "member-a"))).toBe(false);
     writePostDraft("tweet", "member-a", { content: "新しい" }, 0);
     clearPostDraft("tweet", "member-a");
@@ -59,7 +59,7 @@ describe("post drafts on this device", () => {
     clearPostDraft("record", "member-a", "2026-12-09");
     expect(listPostDrafts("record", "member-a", dateOf, 2500).map((draft) => draft.slot)).toEqual(["2026-12-08"]);
     // Old ones expire per day too.
-    expect(listPostDrafts("record", "member-a", dateOf, 1000 + 15 * 86_400_000)).toEqual([]);
+    expect(listPostDrafts("record", "member-a", dateOf, 1000 + 61 * 86_400_000)).toEqual([]);
   });
 
   it("moves the earlier single record draft to its own day", () => {

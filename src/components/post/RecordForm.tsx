@@ -18,7 +18,7 @@ import { HashtagField } from "@/components/post/HashtagTextarea";
 import { DraftRestoredNotice } from "@/components/post/DraftRestoredNotice";
 import { format, parseISO } from "date-fns";
 import { usePostDraft } from "@/hooks/use-post-draft";
-import { listPostDrafts, readPostDraft, type PostDraft } from "@/lib/post-drafts";
+import { clearPostDraft, listPostDrafts, readPostDraft, type PostDraft } from "@/lib/post-drafts";
 import { isRecordHashtagField } from "@/lib/hashtags";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -120,8 +120,13 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
   const editing = !!record;
 
   // 新規作成では、閉じる前の書きかけ（端末の下書き）があれば続きから開く。記録カードからの編集は対象外。
-  // 下書きは日付ごとに残る。開いたときは、最後に書いていた日の続きから。
-  const [restored, setRestored] = useState<PostDraft<RecordDraftValues> | null>(() => editing ? null : listPostDrafts<RecordDraftValues>("record", userId, (values) => values.date)[0] ?? null);
+  // 下書きは日付ごとに残る。開いたときは今日の分（今日の下書きがあればその続き）。ほかの日の下書きは日付の下から開く。
+  // 最後に書いた日を開くと、日付に気づかず今日の練習を前の日へ保存してしまうため（2026-12-11 所有者指示）。
+  const [restored, setRestored] = useState<PostDraft<RecordDraftValues> | null>(() => {
+    if (editing) return null;
+    const today = jstToday();
+    return listPostDrafts<RecordDraftValues>("record", userId, (values) => values.date).find((draft) => draft.slot === today) ?? null;
+  });
   /** ほかに下書きが残っている日（今の日付を除く）。 */
   const [draftDates, setDraftDates] = useState<string[]>([]);
   /** 下書きと保存済みの記録を読み終えた日付。読み終えるまでは、その日の下書きを書きも消しもしない。 */
@@ -139,6 +144,8 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
   const [condition, setCondition] = useState<Condition | null>(initial.condition);
   /** 下書きの続きを開いた日。その日の保存済み記録は、上書きに使わず比較の基準にだけ使う。 */
   const restoredDateRef = useRef(restored?.values.date ?? null);
+  /** その下書きを残した時刻。これより後に保存された記録があれば、下書きのほうが古い。 */
+  const restoredSavedAtRef = useRef(restored?.savedAt ?? 0);
   const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -224,6 +231,7 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
       applyValues(dayDraft.values);
       setRestored(dayDraft);
       restoredDateRef.current = next;
+      restoredSavedAtRef.current = dayDraft.savedAt;
     } else {
       setRestored(null);
       restoredDateRef.current = null;
@@ -289,10 +297,18 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
         formRecordIdRef.current = null;
         if (restoredDateRef.current === date) {
           restoredDateRef.current = null;
-          appliedDateRef.current = date;
-          applyFieldSet();
-          setBaselineSnapshot(serializeRecordDraft(nextDraft));
-          return;
+          const savedAfterDraft = !!found?.updated_at && Date.parse(found.updated_at) > restoredSavedAtRef.current;
+          if (!savedAfterDraft || snapshotRef.current !== requestSnapshot) {
+            appliedDateRef.current = date;
+            applyFieldSet();
+            setBaselineSnapshot(serializeRecordDraft(nextDraft));
+            return;
+          }
+          // 下書きを残した後に、この日の記録が保存されている（記録カード・別の端末・シート）。
+          // 古い下書きで新しい記録を上書きしないよう、下書きは捨てて保存済みの記録を開く。
+          clearPostDraft("record", userId, date);
+          setRestored(null);
+          appliedDateRef.current = null;
         }
         // 読み込み中、または同じ日の再取得中に入力が進んでいたら、打っている内容を消さない。
         const edited = snapshotRef.current !== requestSnapshot ||

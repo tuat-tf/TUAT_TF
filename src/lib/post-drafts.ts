@@ -6,8 +6,8 @@ export type PostDraftKind = "tweet" | "story" | "record";
 export type PostDraft<T> = { savedAt: number; values: T };
 
 const PREFIX = "track-app:post-draft:v1";
-/** 古い下書きはいつまでも残さない。 */
-const MAX_AGE_MS = 14 * 86_400_000;
+/** 古い下書きはいつまでも残さない。大会などで間が空いても消えないよう60日（2026-12-11 所有者指示）。 */
+const MAX_AGE_MS = 60 * 86_400_000;
 
 /**
  * 同じ端末を別の部員が使っても混ざらないよう、本人のIDごとに分ける。
