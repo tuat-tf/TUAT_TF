@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """Record how much the production PC is used, to size a move off this PC.
 
-Every 15 minutes `sample` appends one line of cumulative counters (CPU time of the
-app, jobs, tunnel and DB containers; tunnel requests and bytes; image and DB folder
-sizes). `report` turns them into per-day use and a 30-day estimate. It changes
-nothing in the app. Run as root inside WSL:
+`sample` appends one line of cumulative counters (CPU time of the app, jobs, tunnel
+and DB containers; tunnel requests and bytes; image and DB folder sizes). `report`
+turns them into per-day use and a 30-day estimate, then adds the per-route breakdown
+the gateway saves (route-usage.mjs). It changes nothing in the app. Run as root in
+the systemd mount namespace (see README).
 
-  python3 -I /mnt/d/TUAT_TF/ops/pc-host/usage.py install    # copy + start the timer
-  python3 -I /var/lib/tuat-local/usage/usage.py report
-  python3 -I /mnt/d/TUAT_TF/ops/pc-host/usage.py uninstall  # stop; keeps the data
+Do not run `sample` from a new tuat-* systemd unit: the app and backup refuse to run
+while any unlisted tuat-*.service exists (2026-12-13 outage).
 """
 import datetime as dt
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import urllib.request
@@ -23,8 +22,6 @@ from pathlib import Path
 ROOT = Path('/var/lib/tuat-local')
 HOME = ROOT / 'usage'
 DATA = HOME / 'samples.jsonl'
-UNIT_DIR = Path('/etc/systemd/system')
-UNIT = 'tuat-local-usage'
 DOCKER = ['/usr/bin/docker', '--host', 'unix:///run/tuat-local/docker.sock']
 SERVICES = {'app': 'tuat-local-app', 'jobs': 'tuat-local-jobs', 'tunnel': 'tuat-local-tunnel'}
 CONTAINERS = {'db': 'tuat-local-db', 'rest': 'tuat-local-rest', 'auth': 'tuat-local-auth'}
@@ -214,51 +211,6 @@ def load():
     return [json.loads(line) for line in DATA.read_text().splitlines() if line.strip()]
 
 
-SERVICE_TEXT = f"""[Unit]
-Description=TUAT usage sample (measurement only)
-ConditionPathIsMountPoint={ROOT}
-
-[Service]
-Type=oneshot
-User=root
-UMask=0077
-Nice=10
-ExecStart=/usr/bin/python3 -I {HOME}/usage.py sample
-"""
-TIMER_TEXT = f"""[Unit]
-Description=TUAT usage sample every 15 minutes
-
-[Timer]
-OnCalendar=*:0/15
-AccuracySec=1min
-Unit={UNIT}.service
-
-[Install]
-WantedBy=timers.target
-"""
-
-
-def install():
-    if not os.path.ismount(ROOT):
-        sys.exit(f'{ROOT} is not mounted')
-    HOME.mkdir(mode=0o700, exist_ok=True)
-    shutil.copyfile(__file__, HOME / 'usage.py')
-    (UNIT_DIR / f'{UNIT}.service').write_text(SERVICE_TEXT)
-    (UNIT_DIR / f'{UNIT}.timer').write_text(TIMER_TEXT)
-    run(['/usr/bin/systemctl', 'daemon-reload'])
-    run(['/usr/bin/systemctl', 'enable', '--now', f'{UNIT}.timer'])
-    run(['/usr/bin/systemctl', 'start', f'{UNIT}.service'])
-    print('installed; samples:', len(load()))
-
-
-def uninstall():
-    subprocess.run(['/usr/bin/systemctl', 'disable', '--now', f'{UNIT}.timer'], check=False)
-    for suffix in ('timer', 'service'):
-        (UNIT_DIR / f'{UNIT}.{suffix}').unlink(missing_ok=True)
-    run(['/usr/bin/systemctl', 'daemon-reload'])
-    print(f'stopped; data kept in {DATA}')
-
-
 def main(argv):
     command = argv[1] if len(argv) > 1 else ''
     if command == 'sample':
@@ -270,12 +222,8 @@ def main(argv):
     elif command == 'report':
         report(load())
         route_report(load_routes())
-    elif command == 'install':
-        install()
-    elif command == 'uninstall':
-        uninstall()
     else:
-        sys.exit('usage: usage.py sample|report|install|uninstall')
+        sys.exit('usage: usage.py sample|report')
 
 
 if __name__ == '__main__':

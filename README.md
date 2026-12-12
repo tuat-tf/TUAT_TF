@@ -37,7 +37,6 @@ Cloudflare（公開URL・入口）
   | `tuat-local-backup.timer` | 毎日1回のバックアップ |
   | `tuat-local-tunnel` | Cloudflareとの接続 |
   | `tuat-local-docker` / `tuat-local-containerd` | 本番専用のDocker |
-  | `tuat-local-usage.timer` | 15分ごとの利用量の記録（計測だけ。下の「利用量を見る」） |
 
 - Windows起動時は、タスクスケジューラの「TUAT Local Runtime」がWSLと上のサービスを起動する。
 - 旧Vercel URLは案内用に残っているが、本番ではない。旧クラウドSupabaseは削除済み（2026-11-11）。旧R2も削除済み（2026-11-11）。旧中継は停止済み。どれも再開しない。
@@ -79,13 +78,14 @@ wsl -d Ubuntu -u root -- systemctl show tuat-local-backup.service -p Result -p E
 
 ### 利用量を見る（PCから移す検討用）
 
-2026-12-13から、PC依存をなくす移し先（Supabase無料＋Vercel無料／Google Cloud Runなど）の無料枠に収まるかを判断するため、15分ごとに利用量を記録している。アプリの動作は変えない。記録するのは、アプリ・定期処理・トンネル・DB系コンテナのCPU時間、トンネルのリクエスト数と送受信量、画像とDBフォルダの大きさ。
+PC依存をなくす移し先（Supabase無料＋Vercel無料など）の無料枠に収まるかを判断するための計測。アプリの動作は変えない。
 
 ```powershell
-wsl -d Ubuntu -u root -- nsenter -t 1 -m -- python3 -I /var/lib/tuat-local/usage/usage.py report
+wsl -d Ubuntu -u root -- nsenter -t 1 -m -- python3 -I /mnt/d/TUAT_TF/ops/pc-host/usage.py report
 ```
 
-日ごとの量と、丸1日分の記録の平均から出した30日の見込みを、無料枠の上限と並べて出す（上限の値は2026-12-13時点。決める前に公式の料金ページで確かめ直す）。続けて、経路ごとの内訳（DB中継・画面の最初の表示・アプリ内の移動・保存・API）の件数・推定CPU・送信量を出す。経路ごとの記録はアプリの入口（`ops/pc-host/gateway.mjs`）が `ops/pc-host/route-usage.mjs` で集め、5分ごとに `host-state-<版>/route-usage-<起動時刻>.json` へ保存する。URLのクエリやIDは捨て、表名や画面名だけを残す。CPUは同時に処理中のリクエストがないときだけ測るので、件数より少ない標本からの推定になる。本体は `ops/pc-host/usage.py`。`install` で `/var/lib/tuat-local/usage/` に写して開始し、`uninstall` で止める（記録は残る）。版の反映（pc-release）とは関係なく動く。判断がついたら止めてよい。
+- 日ごとの量と30日の見込み（`/var/lib/tuat-local/usage/samples.jsonl` の記録から）。2026-12-13 00:00〜00:30の3件しかない。15分ごとに記録する `tuat-local-usage` ユニットを入れたが、本番を止めたので外した（下の「過去に起きたこと」）。続けるなら、手で `usage.py sample` を打つか、新しい `tuat-*` ユニットを作らない別の方法にする。上限の値は2026-12-13時点。決める前に公式の料金ページで確かめ直す。
+- 続けて、経路ごとの内訳（DB中継・画面の最初の表示・アプリ内の移動・保存・API）の件数・推定CPU・送信量を出す。経路ごとの記録はアプリの入口（`ops/pc-host/gateway.mjs`）が `ops/pc-host/route-usage.mjs` で集め、5分ごとに `host-state-<版>/route-usage-<起動時刻>.json` へ保存する。URLのクエリやIDは捨て、表名や画面名だけを残す。CPUは同時に処理中のリクエストがないときだけ測るので、件数より少ない標本からの推定になる。本体は `ops/pc-host/usage.py`。判断がついたら、`route-usage.mjs` と入口の呼び出しは外してよい。
 
 ### DBの中身を見る（読み取りのみ）
 
@@ -117,6 +117,7 @@ wsl -d Ubuntu -u root -- systemctl list-units --all --no-pager 'tuat-local*'
 - 起動タスクの結果は `D:\TUAT_TF\.contingency\...\windows-bootstrap-20261014\boot-current-result.json` にある（`phase":"held"` なら失敗、自動では再試行しない）。アプリの失敗は `/run/tuat-local-runtime/preflight.log` に、コマンドごとの終了コードとバイト数だけが残る（中身は残さない）。WSLは起動タスクが失敗すると十数秒で止まり、暗号化領域も閉じるので、調べる間は別に `wsl -d Ubuntu -u root -- sleep 600` を走らせてからタスクを手で再実行する。
 - 2026-12-09、再起動後に起動しなかった。Ubuntuの自動更新で util-linux / mount が上がり、`host.json` に固定してある `/usr/bin/setpriv`・`unshare`・`mount` のハッシュと合わなくなって、アプリが「Application sandbox command changed」で起動を拒否した。`pc-release.py` は反映のたびに、dpkgが正規と確認できる場合だけこの3つを今のハッシュに更新するようにしたので、同じことが起きたら現在の master を `release` し直す（同じSHAは「already running」で拒否されるので、新しいcommitが要る）。反映のあと起動タスクを手で1回実行し、監視を戻す。
 - 2026-12-05〜12-10、毎日のバックアップが `unsupported schema/table` で失敗し続けた。ローカルAIからDBを読む試作が、本番DBに `ai_local`・`ai_agent`・`ai_private` スキーマとDBユーザーを作ったため。バックアップは `public`・`auth`・`storage`・`pc_ops`・`extensions` 以外のスキーマがあると止まる。試作は断念し、12-10にスキーマとユーザーを削除して復旧した。本番DBに別のスキーマを作らない。
+- 2026-12-13 00:35、本番が約1分止まり、続けて定期処理とバックアップも止まった。計測用に `tuat-local-usage.service`/`.timer` を `/etc/systemd/system` に足していたため。アプリの起動前の検査（`ops/local-minimal/runtime.py` の `host_gate`）は、許可リストにない `tuat-*.service` が1つでもあると `unknown-host-unit` で起動を拒む。そのため本番反映の新しい版も、元の版への切り戻しも起動しなかった。バックアップの検査（`backup.py` の `host_inventory`）も同じ理由で止まる。**`tuat-` で始まるsystemdユニットを新しく作らない。** 直し方: ユニットを外して `daemon-reload` → `systemctl start tuat-local-app` → 定期処理を起動して20秒待つ → タイマーを起動。手で戻すときに定期処理とタイマーを続けて起動すると、すぐ走るバックアップと重なる。そうなるとバックアップは `Previous writer states not restored` で止まり、次の実行は `Prior interrupted capture requires exact-state operator recovery` で止まる。このときは、`backup/capture-state.json` の `changed` が空（`captureMode` が `online` なら何も凍結していない）で、アプリ・定期処理・DB系コンテナがすべて動いて凍結もないことを確かめる。確かめたら、その `capture-state.json` と、失敗した実行のたびに残る `periodic-attempt.json` を `private/reviewed-backup-attempt-<日付>-<attemptId>/` へ移してから（消さない）、バックアップを1回走らせる。00:41に `Result=success` で戻った。
 - 暗号化領域が開いているかは、作業用のシェルではなくsystemd側（`nsenter -t 1 -m`）で確かめる。
 
 **やってはいけないこと**
