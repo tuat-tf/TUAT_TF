@@ -37,6 +37,7 @@ Cloudflare（公開URL・入口）
   | `tuat-local-backup.timer` | 毎日1回のバックアップ |
   | `tuat-local-tunnel` | Cloudflareとの接続 |
   | `tuat-local-docker` / `tuat-local-containerd` | 本番専用のDocker |
+  | `tuat-local-usage.timer` | 15分ごとの利用量の記録（計測だけ。下の「利用量を見る」） |
 
 - Windows起動時は、タスクスケジューラの「TUAT Local Runtime」がWSLと上のサービスを起動する。
 - 旧Vercel URLは案内用に残っているが、本番ではない。旧クラウドSupabaseは削除済み（2026-11-11）。旧R2も削除済み（2026-11-11）。旧中継は停止済み。どれも再開しない。
@@ -75,6 +76,16 @@ wsl -d Ubuntu -u root -- systemctl show tuat-local-backup.service -p Result -p E
 ```
 
 `Result=success` と最近の日時が出ればよい。毎日1回、DB・ログイン情報・画像を暗号化してGoogle Driveへ保存し、読み戻しと別DBへの復元まで確認している。
+
+### 利用量を見る（PCから移す検討用）
+
+2026-12-13から、PC依存をなくす移し先（Supabase無料＋Vercel無料／Google Cloud Runなど）の無料枠に収まるかを判断するため、15分ごとに利用量を記録している。アプリの動作は変えない。記録するのは、アプリ・定期処理・トンネル・DB系コンテナのCPU時間、トンネルのリクエスト数と送受信量、画像とDBフォルダの大きさ。
+
+```powershell
+wsl -d Ubuntu -u root -- nsenter -t 1 -m -- python3 -I /var/lib/tuat-local/usage/usage.py report
+```
+
+日ごとの量と、丸1日分の記録の平均から出した30日の見込みを、無料枠の上限と並べて出す（上限の値は2026-12-13時点。決める前に公式の料金ページで確かめ直す）。本体は `ops/pc-host/usage.py`。`install` で `/var/lib/tuat-local/usage/` に写して開始し、`uninstall` で止める（記録は残る）。版の反映（pc-release）とは関係なく動く。判断がついたら止めてよい。
 
 ### DBの中身を見る（読み取りのみ）
 
