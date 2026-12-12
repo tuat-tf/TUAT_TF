@@ -102,3 +102,16 @@ test('untrusted proxy/private and hop headers are removed both ways', async () =
     assert.equal(r.headers['x-pc-app-key'], undefined); assert.equal(r.headers['x-private-hop'], undefined);
   } finally { await f.close(); }
 });
+test('usage hook sees each request with its status and body size; a failing hook never breaks the request', async () => {
+  const seen = [];
+  const usage = { begin: req => ({ url: req.url }), end: (track, status, bytes) => seen.push([track.url, status, bytes]) };
+  const f = await fixture(undefined, { usage }); try {
+    assert.equal(await (await fetch(f.url + '/home?x=1')).text(), 'ok');
+    assert.equal((await fetch(f.url, { method: 'POST', body: 'x' })).status, 403);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(seen, [['/home?x=1', 200, 2], ['/', 403, 0]]);
+  } finally { await f.close(); }
+  const broken = await fixture(undefined, { usage: { begin: () => { throw Error('x'); }, end: () => { throw Error('y'); } } }); try {
+    assert.equal(await (await fetch(broken.url + '/home')).text(), 'ok');
+  } finally { await broken.close(); }
+});

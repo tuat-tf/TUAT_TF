@@ -44,6 +44,19 @@ class UsageTest(unittest.TestCase):
         usage.report(s[:10], out)
         self.assertIn('丸1日分の記録がまだない', out.getvalue())
 
+    def test_route_report_groups_db_relay_and_pages(self):
+        doc = {'startedAt': '2026-12-13T00:00:00Z', 'updatedAt': '2026-12-13T06:00:00Z', 'routes': {
+            'GET /api/pc-supabase/rest/v1/profiles': {'n': 100, 'wallMs': 0, 'bytes': 1e6, 'err': 0, 'soloN': 10, 'soloCpuUs': 20000},
+            'GET /home': {'n': 10, 'wallMs': 0, 'bytes': 1e5, 'err': 0, 'soloN': 5, 'soloCpuUs': 250000},
+            'GET /rare rsc': {'n': 2, 'wallMs': 0, 'bytes': 0, 'err': 0, 'soloN': 1, 'soloCpuUs': 9e9}}}
+        out = io.StringIO()
+        usage.route_report([doc, doc], out)
+        text = out.getvalue()
+        self.assertIn('224 件', text)
+        self.assertRegex(text, r'DB中継（ブラウザ→DB）\s+200\s+89.3%')
+        self.assertRegex(text, r'画面（最初の表示）\s+20\s+8.9%')
+        self.assertNotIn('/rare', text.split('推定CPUの多い経路')[1])  # too few solo samples to estimate
+
 
 if __name__ == '__main__':
     unittest.main()

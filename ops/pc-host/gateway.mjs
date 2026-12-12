@@ -7,7 +7,7 @@ function forwardedHeaders(input) {
 
 // One loopback entry for a fixed Tunnel. No endpoint discovery or standby replay.
 export function createGateway({ publicOrigin, appPort, maxBodyBytes = 8 * 1024 * 1024,
-  requestTimeoutMs = 330_000, drainTimeoutMs = 335_000, readOnly = false }) {
+  requestTimeoutMs = 330_000, drainTimeoutMs = 335_000, readOnly = false, usage = null }) {
   const origin = new URL(publicOrigin);
   if (origin.protocol !== 'https:' || origin.origin !== publicOrigin) throw Error('Fixed HTTPS origin required');
   if (!Number.isInteger(appPort) || appPort < 1024 || appPort > 65535) throw Error('Dedicated app port required');
@@ -17,6 +17,13 @@ export function createGateway({ publicOrigin, appPort, maxBodyBytes = 8 * 1024 *
   const active = new Set();
   const server = http.createServer(async (req, res) => {
     const startedAt = Date.now();
+    let sent = 0;
+    if (usage) {
+      try {
+        const track = usage.begin(req);
+        res.on('close', () => { try { usage.end(track, res.statusCode, sent); } catch { /* measurement only */ } });
+      } catch { /* measurement only */ }
+    }
     const reply = (status) => {
       if (!res.headersSent) { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'private, no-store' }); res.end(JSON.stringify({ error: status === 413 ? 'Payload too large' : 'Request unavailable' })); }
       else res.destroy();
@@ -57,6 +64,7 @@ export function createGateway({ publicOrigin, appPort, maxBodyBytes = 8 * 1024 *
       response.on('close', () => { if (!response.complete) res.destroy(); });
       res.writeHead(response.statusCode ?? 502, forwardedHeaders(response.headers));
       response.pipe(res);
+      if (usage) response.on('data', chunk => { sent += chunk.length; });
     });
     active.add(upstream);
     const deadline = setTimeout(() => { reply(504); upstream.destroy(); }, Math.max(1, requestTimeoutMs - (Date.now() - startedAt)));

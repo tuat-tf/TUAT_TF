@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGateway } from './gateway.mjs';
+import { createRouteUsage } from './route-usage.mjs';
 import { loadHost, privateDirectory, verifyPrepared, writeReceipt,applicationLaunch } from './release.mjs';
 import { acquireRunnerLock } from './runner-lock.mjs';
 import { backupChildEnvironment, backupRuntimeRecord } from './backup-owner.mjs';
@@ -37,7 +38,7 @@ export async function run(configFile, execute = false, { startBackup = startBack
   privateDirectory(config.stateDirectory);
   // Recovery only under the managed wrapper's held OS mutex and proven dead owner.
   const lock = acquireRunnerLock(config.stateDirectory);
-  let child, gateway, backup, backupRecord, backupStopping, stopped = false, healthy = false, drained = true, unexpectedExit = false, failure;
+  let child, gateway, usage, backup, backupRecord, backupStopping, stopped = false, healthy = false, drained = true, unexpectedExit = false, failure;
   let stopResolve;
   const stopping = new Promise(done => { stopResolve = done; });
   const runtimeRecord = running => ({ version: 1, running, releaseCommit: config.releaseCommit, releaseId: config.releaseId,
@@ -84,7 +85,8 @@ export async function run(configFile, execute = false, { startBackup = startBack
       await pause(250);
     }
     if (!healthy || stopped) throw Error('Pinned application did not start');
-    gateway = createGateway({ publicOrigin: config.publicOrigin, appPort: config.appPort, readOnly: config.gatewayReadOnly ?? false });
+    usage = createRouteUsage({ directory: config.stateDirectory });
+    gateway = createGateway({ publicOrigin: config.publicOrigin, appPort: config.appPort, readOnly: config.gatewayReadOnly ?? false, usage });
     await new Promise((done, reject) => { gateway.server.once('error', reject); gateway.server.listen(config.gatewayPort, '127.0.0.1', done); });
     writeReceipt(config.stateDirectory, 'runtime-status.json', runtimeRecord(true));
     console.log(JSON.stringify({ running: true, loopbackOnly: true, releaseId: config.releaseId }));
@@ -101,6 +103,7 @@ export async function run(configFile, execute = false, { startBackup = startBack
     clearInterval(poll);
     process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop);
     try { if (gateway?.server.listening) await gateway.close(); } catch { drained = false; }
+    usage?.close();
     try { if (child && exited) drained = (await stopChild(child, exited)) && drained; } catch { drained = false; }
     await backupStopping;
     try { writeReceipt(config.stateDirectory, 'runtime-status.json', { ...runtimeRecord(false), drained, stoppedAt: new Date().toISOString() }); }

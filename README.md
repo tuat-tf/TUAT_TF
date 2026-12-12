@@ -85,7 +85,7 @@ wsl -d Ubuntu -u root -- systemctl show tuat-local-backup.service -p Result -p E
 wsl -d Ubuntu -u root -- nsenter -t 1 -m -- python3 -I /var/lib/tuat-local/usage/usage.py report
 ```
 
-日ごとの量と、丸1日分の記録の平均から出した30日の見込みを、無料枠の上限と並べて出す（上限の値は2026-12-13時点。決める前に公式の料金ページで確かめ直す）。本体は `ops/pc-host/usage.py`。`install` で `/var/lib/tuat-local/usage/` に写して開始し、`uninstall` で止める（記録は残る）。版の反映（pc-release）とは関係なく動く。判断がついたら止めてよい。
+日ごとの量と、丸1日分の記録の平均から出した30日の見込みを、無料枠の上限と並べて出す（上限の値は2026-12-13時点。決める前に公式の料金ページで確かめ直す）。続けて、経路ごとの内訳（DB中継・画面の最初の表示・アプリ内の移動・保存・API）の件数・推定CPU・送信量を出す。経路ごとの記録はアプリの入口（`ops/pc-host/gateway.mjs`）が `ops/pc-host/route-usage.mjs` で集め、5分ごとに `host-state-<版>/route-usage-<起動時刻>.json` へ保存する。URLのクエリやIDは捨て、表名や画面名だけを残す。CPUは同時に処理中のリクエストがないときだけ測るので、件数より少ない標本からの推定になる。本体は `ops/pc-host/usage.py`。`install` で `/var/lib/tuat-local/usage/` に写して開始し、`uninstall` で止める（記録は残る）。版の反映（pc-release）とは関係なく動く。判断がついたら止めてよい。
 
 ### DBの中身を見る（読み取りのみ）
 
