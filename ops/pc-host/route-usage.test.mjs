@@ -17,7 +17,7 @@ test('route keys drop queries and personal ids but keep table and page names', (
   assert.equal(routeKey('GET', '/manifest.json'), 'GET /manifest.json');
 });
 
-test('CPU is counted only for requests that ran alone, and the totals are written', () => {
+test('CPU growth is split evenly among requests in flight, and the totals are written', () => {
   const dir = mkdtempSync(join(tmpdir(), 'route-usage-'));
   try {
     let cpu = 0, clock = Date.parse('2026-12-13T00:00:00Z');
@@ -32,8 +32,8 @@ test('CPU is counted only for requests that ran alone, and the totals are writte
     usage.end(c, 200, 0); // ending twice is ignored
     usage.close();
     const saved = JSON.parse(readFileSync(usage.file, 'utf8'));
-    assert.deepEqual(saved.routes['GET /'], { n: 2, wallMs: 60, bytes: 1010, err: 0, soloN: 1, soloCpuUs: 40_000 });
-    assert.deepEqual(saved.routes['GET /x'], { n: 1, wallMs: 10, bytes: 0, err: 1, soloN: 0, soloCpuUs: 0 });
+    assert.deepEqual(saved.routes['GET /'], { n: 2, wallMs: 60, bytes: 1010, err: 0, cpuUs: 85_000 });
+    assert.deepEqual(saved.routes['GET /x'], { n: 1, wallMs: 10, bytes: 0, err: 1, cpuUs: 45_000 });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -43,6 +43,7 @@ test('an unreadable CPU counter still records counts', () => {
     const usage = createRouteUsage({ directory: dir, readCpu: () => null, flushMs: 1e9 });
     usage.end(usage.begin({ method: 'GET', url: '/', headers: {} }), 200, 5);
     usage.close();
-    assert.equal(JSON.parse(readFileSync(usage.file, 'utf8')).routes['GET /'].soloN, 0);
+    const saved = JSON.parse(readFileSync(usage.file, 'utf8'));
+    assert.equal(saved.cpuKnown, false); assert.equal(saved.routes['GET /'].cpuUs, 0); assert.equal(saved.routes['GET /'].n, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

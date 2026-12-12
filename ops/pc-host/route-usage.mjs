@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 
 // Per-route request counts, time, bytes and CPU, to size a move off this PC.
 // Measurement only: failures here never affect a request. CPU is the service cgroup's
-// usage and is attributed only to requests that ran alone, so overlaps are not counted twice.
+// usage; at every request start and end the growth since the last event is split evenly
+// among the requests then in flight. CPU while nothing is in flight is not attributed.
 const MAX_ROUTES = 400;
 const ID = /^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9A-Za-z_-]{20,}|.*[@%].*)$/i;
 
@@ -35,24 +36,31 @@ export function createRouteUsage({ directory, readCpu = cgroupCpuReader(), now =
   const file = resolve(directory, `route-usage-${startedAt.replace(/[-:.]/g, '')}.json`);
   const routes = Object.create(null);
   const active = new Set();
+  let lastCpu = null, cpuKnown = true;
+  const share = () => {
+    const cpu = readCpu();
+    if (cpu === null) { cpuKnown = false; lastCpu = null; return; }
+    if (lastCpu !== null && cpu >= lastCpu && active.size) for (const entry of active) entry.cpuUs += (cpu - lastCpu) / active.size;
+    lastCpu = cpu;
+  };
   const begin = (req) => {
-    const entry = { key: routeKey(req.method, req.url, req.headers), at: now(), cpu: readCpu(), solo: active.size === 0 };
-    for (const other of active) other.solo = false;
+    share();
+    const entry = { key: routeKey(req.method, req.url, req.headers), at: now(), cpuUs: 0 };
     active.add(entry);
     return entry;
   };
   const end = (entry, status, bytes) => {
-    if (!entry || !active.delete(entry)) return;
+    if (!entry || !active.has(entry)) return;
+    share();
+    active.delete(entry);
     const key = entry.key in routes || Object.keys(routes).length < MAX_ROUTES ? entry.key : 'other';
-    const r = routes[key] ??= { n: 0, wallMs: 0, bytes: 0, err: 0, soloN: 0, soloCpuUs: 0 };
-    r.n += 1; r.wallMs += now() - entry.at; r.bytes += bytes; if (status >= 500) r.err += 1;
-    const cpu = readCpu();
-    if (entry.solo && entry.cpu !== null && cpu !== null && cpu >= entry.cpu) { r.soloN += 1; r.soloCpuUs += cpu - entry.cpu; }
+    const r = routes[key] ??= { n: 0, wallMs: 0, bytes: 0, err: 0, cpuUs: 0 };
+    r.n += 1; r.wallMs += now() - entry.at; r.bytes += bytes; r.cpuUs += Math.round(entry.cpuUs); if (status >= 500) r.err += 1;
   };
   const flush = () => {
     try {
       const temporary = `${file}.tmp`;
-      writeFileSync(temporary, JSON.stringify({ version: 1, startedAt, updatedAt: new Date(now()).toISOString(), routes }), { mode: 0o600 });
+      writeFileSync(temporary, JSON.stringify({ version: 2, startedAt, updatedAt: new Date(now()).toISOString(), cpuKnown, routes }), { mode: 0o600 });
       renameSync(temporary, file);
     } catch { /* measurement only */ }
   };

@@ -164,9 +164,13 @@ def merge_routes(files):
         first = min(first or doc['startedAt'], doc['startedAt'])
         last = max(last or doc['updatedAt'], doc['updatedAt'])
         for key, r in doc['routes'].items():
-            m = routes.setdefault(key, dict.fromkeys(('n', 'wallMs', 'bytes', 'err', 'soloN', 'soloCpuUs'), 0))
-            for field in m:
+            m = routes.setdefault(key, dict.fromkeys(('n', 'wallMs', 'bytes', 'err', 'cpuUs'), 0))
+            for field in ('n', 'wallMs', 'bytes', 'err'):
                 m[field] += r.get(field, 0)
+            if 'cpuUs' in r:
+                m['cpuUs'] += r['cpuUs']
+            elif r.get('soloN', 0) >= 3:  # version 1 files measured CPU only for requests that ran alone
+                m['cpuUs'] += r['n'] * r['soloCpuUs'] / r['soloN']
     return routes, first, last
 
 
@@ -175,24 +179,19 @@ def route_report(files, out=sys.stdout):
     if not routes:
         print('\n経路ごとの記録はまだありません（アプリの再起動後から5分ごとに保存）。', file=out)
         return
-    def cpu_us(r):  # Estimated from requests that ran alone; None when too few.
-        return r['n'] * r['soloCpuUs'] / r['soloN'] if r['soloN'] >= 3 else None
     total_n = sum(r['n'] for r in routes.values())
-    known = {k: cpu_us(r) for k, r in routes.items()}
-    total_cpu = sum(v for v in known.values() if v) or 1
-    print(f'\n経路ごとの内訳（{first[:16]} 〜 {last[:16]} UTC、{total_n:,} 件。CPUは単独で処理された'
-          f' {sum(r["soloN"] for r in routes.values()):,} 件からの推定）', file=out)
+    total_cpu = sum(r['cpuUs'] for r in routes.values()) or 1
+    print(f'\n経路ごとの内訳（{first[:16]} 〜 {last[:16]} UTC、{total_n:,} 件。CPUは同時に処理中のリクエストで等分した推定）', file=out)
     cats = {}
     for key, r in routes.items():
         c = cats.setdefault(route_category(key), [0, 0.0, 0])
-        c[0] += r['n']; c[1] += known[key] or 0; c[2] += r['bytes']
+        c[0] += r['n']; c[1] += r['cpuUs']; c[2] += r['bytes']
     print('  種類                     件数   割合   推定CPU分  割合   送信MB', file=out)
     for name, (n, cpu, sent) in sorted(cats.items(), key=lambda kv: -kv[1][1]):
         print(f'  {name:<20} {n:9,d} {n/total_n:6.1%} {cpu/6e7:10.1f} {cpu/total_cpu:6.1%} {sent/1e6:8.1f}', file=out)
     print('\n  推定CPUの多い経路                                   件数  CPU/件ms  送信KB/件', file=out)
-    top = sorted(((k, r) for k, r in routes.items() if known[k]), key=lambda kv: -known[kv[0]])[:15]
-    for key, r in top:
-        print(f'  {key[:50]:<50} {r["n"]:7,d} {r["soloCpuUs"]/r["soloN"]/1000:9.1f} {r["bytes"]/r["n"]/1000:10.1f}', file=out)
+    for key, r in sorted((kv for kv in routes.items() if kv[1]['cpuUs'] > 0), key=lambda kv: -kv[1]['cpuUs'])[:15]:
+        print(f'  {key[:50]:<50} {r["n"]:7,d} {r["cpuUs"]/r["n"]/1000:9.1f} {r["bytes"]/r["n"]/1000:10.1f}', file=out)
 
 
 def load_routes():

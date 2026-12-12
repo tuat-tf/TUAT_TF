@@ -55,7 +55,13 @@ class UsageTest(unittest.TestCase):
         self.assertIn('224 件', text)
         self.assertRegex(text, r'DB中継（ブラウザ→DB）\s+200\s+89.3%')
         self.assertRegex(text, r'画面（最初の表示）\s+20\s+8.9%')
-        self.assertNotIn('/rare', text.split('推定CPUの多い経路')[1])  # too few solo samples to estimate
+        self.assertNotIn('/rare', text.split('推定CPUの多い経路')[1])  # version 1: too few solo samples
+
+        new = {'startedAt': '2026-12-14T00:00:00Z', 'updatedAt': '2026-12-14T01:00:00Z', 'routes': {
+            'GET /home': {'n': 4, 'wallMs': 0, 'bytes': 0, 'err': 0, 'cpuUs': 6e7}}}
+        routes, first, last = usage.merge_routes([doc, new])
+        self.assertEqual(routes['GET /home']['cpuUs'], 10 * 50000 + 6e7)
+        self.assertEqual((first, last), ('2026-12-13T00:00:00Z', '2026-12-14T01:00:00Z'))
 
 
 if __name__ == '__main__':
