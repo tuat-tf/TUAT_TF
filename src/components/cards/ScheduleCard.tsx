@@ -331,7 +331,7 @@ export function ScheduleCard({
                               ? canEditMenu
                               : menuAccess({ userId, authorId: m.author_id, targetBlock: m.target_block, canCreate: canEditMenu, canManageAll: canManageAllMenus, editableBlocks: editableMenuBlocks }).canEdit
                           }
-                          canDelete={menuAccess({ userId, authorId: m.author_id, targetBlock: m.target_block, canCreate: canEditMenu, canManageAll: canManageAllMenus }).canDelete}
+                          canDelete={menuAccess({ userId, authorId: m.author_id, targetBlock: m.target_block, canCreate: canEditMenu, canManageAll: canManageAllMenus, editableBlocks: editableMenuBlocks }).canDelete}
                           editableBlocks={editableMenuBlocks}
                           restrictBlock={!canManageAllMenus && m.author_id !== userId}
                           isTargeted={

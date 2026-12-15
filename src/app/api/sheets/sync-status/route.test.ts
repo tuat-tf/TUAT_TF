@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   user: { id: "administrator" } as { id: string } | null,
   authError: null as unknown,
-  canManage: true,
-  canManageSystem: false,
+  canManage: false,
+  canManageSystem: true,
   preview: false,
   results: {} as Record<string, { data: unknown; error: unknown; count?: number | null }>,
   admin: vi.fn(),
@@ -45,8 +45,8 @@ function setRun(failedMembers: unknown, status = "error", finished: string | nul
 beforeEach(() => {
   state.user = { id: "administrator" };
   state.authError = null;
-  state.canManage = true;
-  state.canManageSystem = false;
+  state.canManage = false;
+  state.canManageSystem = true;
   state.preview = false;
   state.roles.mockReset().mockResolvedValue(new Map());
   state.results = {
@@ -152,7 +152,7 @@ describe("sheet sync health after audited reconciliation", () => {
     state.user = null;
     expect((await GET()).status).toBe(401);
     state.user = { id: "member" };
-    state.canManage = false;
+    state.canManageSystem = false;
     expect((await GET()).status).toBe(403);
     expect(state.admin).not.toHaveBeenCalled();
   });
@@ -164,10 +164,10 @@ describe("sheet sync health after audited reconciliation", () => {
     expect(state.admin).not.toHaveBeenCalled();
   });
 
-  it.each(["members", "system"])("keeps %s management permission sufficient", async permission => {
+  it.each([["members", 403], ["system", 200]] as const)("matches /admin/sheets: %s management gets %i", async (permission, status) => {
     state.canManage = permission === "members";
     state.canManageSystem = permission === "system";
-    expect((await GET()).status).toBe(200);
+    expect((await GET()).status).toBe(status);
     expect(state.roles).toHaveBeenCalledWith(expect.anything(), ["administrator"]);
   });
 

@@ -46,7 +46,7 @@ export async function GET() {
     if (error || !user) return NextResponse.json({ error: "認証が必要です" }, { status: 401, headers });
     const roles = await fetchRolesByProfileIds(supabase, [user.id]);
     const permissions = permissionsOf(roles.get(user.id));
-    if ((!permissions.manageSystem && !permissions.manageMembers)
+    if (!permissions.manageSystem
       || (await cookies()).get(MEMBER_PREVIEW_COOKIE)?.value === "1") {
       return NextResponse.json({ error: "管理権限が必要です" }, { status: 403, headers });
     }

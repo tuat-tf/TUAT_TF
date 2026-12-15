@@ -22,9 +22,9 @@ describe("block menu editing", () => {
     expect(editableMenuBlocks([role("短距離ブロック長"), role("長距離ブロック長")])).toEqual([]);
     expect(editableMenuBlocks([role("担当", true, ["short", "middle_long"]), role("別担当", true, ["short"])])).toEqual(["short", "middle_long"]);
   });
-  it("allows editing own block but not deleting another author's menu", () => {
+  it("lets block leaders edit and delete menus in their block only", () => {
     const access = { userId: "leader", authorId: "other", canCreate: true, canManageAll: false, editableBlocks: ["short" as const] };
-    for (const targetBlock of ["short", "jump", "throw"] as const) expect(menuAccess({ ...access, targetBlock })).toEqual({ canEdit: true, canDelete: false });
+    for (const targetBlock of ["short", "jump", "throw"] as const) expect(menuAccess({ ...access, targetBlock })).toEqual({ canEdit: true, canDelete: true });
     for (const targetBlock of ["middle_long", null] as const) expect(menuAccess({ ...access, targetBlock })).toEqual({ canEdit: false, canDelete: false });
   });
   it("requires current creation permission for owners and allows member managers", () => {

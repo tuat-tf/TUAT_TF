@@ -53,7 +53,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
     }
     const rolesMap = await fetchRolesByProfileIds(supabase, [user.id]);
-    if (!permissionsOf(rolesMap.get(user.id)).manageMembers) {
+    if (!permissionsOf(rolesMap.get(user.id)).manageSystem) {
       return NextResponse.json({ error: "権限がありません" }, { status: 403 });
     }
     trigger = "manual";

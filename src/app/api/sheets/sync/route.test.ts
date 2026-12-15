@@ -24,7 +24,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({
   },
 }) }));
 vi.mock("@/lib/supabase/auth", () => ({ fetchRolesByProfileIds: async () => new Map() }));
-vi.mock("@/lib/permissions", () => ({ permissionsOf: () => ({ manageMembers: state.canManage }) }));
+vi.mock("@/lib/permissions", () => ({ permissionsOf: () => ({ manageMembers: true, manageSystem: state.canManage }) }));
 vi.mock("@/lib/sheet-sync", () => ({ runSheetSync: state.sync }));
 import { POST } from "./route";
 

@@ -12,7 +12,8 @@ export function menuAccess({ userId, authorId, targetBlock, canCreate, canManage
   userId?: string; authorId?: string; targetBlock: Block | null;
   canCreate: boolean; canManageAll: boolean; editableBlocks?: Block[];
 }) {
-  const canDelete = canManageAll || (!!userId && authorId === userId && canCreate);
-  const canEdit = canDelete || (canCreate && targetBlock !== null && editableBlocks.includes(normalizeBlock(targetBlock)));
-  return { canEdit, canDelete };
+  // 削除は編集と同じ条件（DBの menus_update / menus_delete と同じ）。
+  const canEdit = canManageAll || (!!userId && authorId === userId && canCreate)
+    || (canCreate && targetBlock !== null && editableBlocks.includes(normalizeBlock(targetBlock)));
+  return { canEdit, canDelete: canEdit };
 }
