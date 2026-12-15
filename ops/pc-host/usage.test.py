@@ -60,8 +60,32 @@ class UsageTest(unittest.TestCase):
         new = {'startedAt': '2026-12-14T00:00:00Z', 'updatedAt': '2026-12-14T01:00:00Z', 'routes': {
             'GET /home': {'n': 4, 'wallMs': 0, 'bytes': 0, 'err': 0, 'cpuUs': 6e7}}}
         routes, first, last = usage.merge_routes([doc, new])
-        self.assertEqual(routes['GET /home']['cpuUs'], 10 * 50000 + 6e7)
+        self.assertEqual((routes['GET /home']['cpuN'], routes['GET /home']['cpuUs']), (5 + 4, 250000 + 6e7))
+        self.assertEqual(usage.estimated_cpu(routes['GET /home']), (250000 + 6e7) / 9 * 14)
         self.assertEqual((first, last), ('2026-12-13T00:00:00Z', '2026-12-14T01:00:00Z'))
+
+    def test_unmeasured_cpu_is_not_counted_as_zero(self):
+        lost = {'version': 2, 'cpuKnown': False, 'startedAt': '2026-12-14T00:00:00Z', 'updatedAt': '2026-12-14T01:00:00Z',
+                'routes': {'GET /home': {'n': 6, 'wallMs': 0, 'bytes': 0, 'err': 0, 'cpuUs': 1000}}}
+        new = {'version': 3, 'cpuKnown': False, 'startedAt': '2026-12-15T00:00:00Z', 'updatedAt': '2026-12-15T01:00:00Z',
+               'routes': {'GET /home': {'n': 4, 'wallMs': 0, 'bytes': 0, 'err': 0, 'cpuN': 2, 'cpuUs': 40000},
+                          'POST /x action': {'n': 10, 'wallMs': 0, 'bytes': 0, 'err': 0, 'cpuN': 0, 'cpuUs': 0}}}
+        routes, _, _ = usage.merge_routes([lost, new])
+        self.assertEqual((routes['GET /home']['n'], routes['GET /home']['cpuN'], routes['GET /home']['cpuUs']), (10, 2, 40000))
+        self.assertEqual(usage.estimated_cpu(routes['GET /home']), 200000)  # 10 requests at the measured 20 ms
+        self.assertIsNone(usage.estimated_cpu(routes['POST /x action']))
+        out = io.StringIO()
+        usage.route_report([lost, new], out)
+        text = out.getvalue()
+        self.assertIn('CPUを計測できたのは 2 件 = 10.0%', text)
+        self.assertIn('旧形式の記録 1 個', text)
+        self.assertRegex(text, r'保存（Server Action）\s+10\s+50.0%\s+0%\s+未計測')
+        self.assertRegex(text, r'GET /home\s+10\s+20%\s+20.0')
+        self.assertIn('1件も計測できなかった経路の件数: 10 件', text)
+
+        out = io.StringIO()
+        usage.route_report([{**lost, 'cpuKnown': True}], out)  # version 2 without failures: every request measured
+        self.assertIn('CPUを計測できたのは 6 件 = 100.0%', out.getvalue())
 
 
 if __name__ == '__main__':

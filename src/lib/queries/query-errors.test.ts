@@ -63,7 +63,7 @@ describe("query failures are distinct from successful empty results", () => {
     expect(await getNotesData()).toEqual({ notes: [] });
     expect(await getCompetitions()).toEqual([]);
     expect(await getMembersList()).toEqual([]);
-    expect(await getNotices("viewer")).toEqual([]);
+    expect(await getNotices("viewer")).toEqual({ notices: [], total: 0, nextCursor: null });
     expect(await getUnreadNotificationCount("viewer")).toBe(0);
     expect(await getNoteById("missing-or-rls-hidden")).toBeNull();
     expect(await getCompetitionById("missing-or-rls-hidden")).toBeNull();
@@ -104,11 +104,13 @@ describe("query failures are distinct from successful empty results", () => {
     await expect(getHomeCompetition()).rejects.toMatchObject({ message: "count unavailable" });
   });
   it("does not show a false zero reaction count when notice loading succeeds but reactions fail", async () => {
-    state.results.notices = { data: [{ id: "notice" }], error: null };
+    state.results.search_notices = { data: [{ id: "notice" }], error: null, count: 1 };
     state.results.notice_reactions = { data: null, error: { message: "reactions unavailable" } };
     await expect(getNotices("viewer")).rejects.toMatchObject({ message: "reactions unavailable" });
   });
-  it.each(["notice_dismissals", "notice_reactions"])("does not redisplay acknowledged or dismissed notices when %s fails", async table => {
+  // 確認済み・非表示の除外はDB（get_home_notices）で行う。選んだ後の反応取得の失敗も隠さない。
+  it.each(["get_home_notices", "notice_reactions"])("does not redisplay acknowledged or dismissed notices when %s fails", async table => {
+    state.results.get_home_notices = { data: [{ id: "notice" }], error: null };
     state.results[table] = { data: null, error: { message: "personal notice state unavailable" } };
     await expect(getHomeNotices("viewer")).rejects.toMatchObject({ message: "personal notice state unavailable" });
   });

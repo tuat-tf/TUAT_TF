@@ -1,18 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { startVisiblePolling } from "@/lib/visible-poll";
 
 /**
- * PC運用中は Realtime を使えないので未読数をポーリングで見に行く。
- * この通信はブラウザ→Vercelの中継→PCのDBを毎回通るため、アプリ全体で
- * 一番回数の多い呼び出しになる。お知らせは秒単位の即時性を要さないので
+ * 本番PCの構成では Realtime を使わないので、未読数を定期的に見に行く。
+ * アプリ全体で回数の多い呼び出しなので、お知らせに秒単位の即時性は求めず
  * 間隔を広めに取り、画面を見ていない間は止める（戻った瞬間に取り直す）。
  */
 const PC_POLL_INTERVAL_MS = 120_000;
+/** お知らせ画面が既読にしたことをベルへ知らせる。 */
+export const NOTIFICATIONS_READ_EVENT = "track-app:notifications-read";
 
 export function NotificationBell({
   userId,
@@ -23,56 +24,27 @@ export function NotificationBell({
 }) {
   const [unread, setUnread] = useState(initialUnread);
 
-  const refreshUnread = useCallback(async () => {
-    const supabase = createClient();
-    const { count } = await supabase
-      .from("notifications")
-      .select("*", { count: "exact", head: true })
-      .eq("user_id", userId)
-      .eq("is_read", false);
-    if (typeof count === "number") setUnread(count);
-  }, [userId]);
-
   useEffect(() => {
     const supabase = createClient();
-    if (process.env.NEXT_PUBLIC_PC_BACKEND === "true") {
-      return startVisiblePolling({
-        intervalMs: PC_POLL_INTERVAL_MS,
-        load: async (signal) => {
-          const { count, error } = await supabase.from("notifications")
-            .select("*", { count: "exact", head: true })
-            .eq("user_id", userId).eq("is_read", false).abortSignal(signal);
-          if (error) throw error;
-          return count;
-        },
-        receive: (count) => { if (typeof count === "number") setUnread(count); },
-      });
-    }
-    const channel = process.env.NEXT_PUBLIC_PC_BACKEND === "true" ? null : supabase
-      .channel(`notification-bell-${userId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "notifications",
-          filter: `user_id=eq.${userId}`,
-        },
-        () => void refreshUnread(),
-      )
-      .subscribe();
-
-    function visible() {
-      if (document.visibilityState !== "visible") return;
-      void refreshUnread();
-    }
-
-    document.addEventListener("visibilitychange", visible);
-    return () => {
-      document.removeEventListener("visibilitychange", visible);
-      if (channel) void supabase.removeChannel(channel);
+    const load = async (signal?: AbortSignal) => {
+      let query = supabase.from("notifications")
+        .select("*", { count: "exact", head: true })
+        .eq("user_id", userId).eq("is_read", false);
+      if (signal) query = query.abortSignal(signal);
+      const { count, error } = await query;
+      if (error) throw error;
+      return count;
     };
-  }, [refreshUnread, userId]);
+    const receive = (count: number | null) => { if (typeof count === "number") setUnread(count); };
+    const stop = startVisiblePolling({ intervalMs: PC_POLL_INTERVAL_MS, load, receive });
+    // お知らせ画面で既読にしたら、次の定期確認を待たずに赤い丸を更新する（失敗したら前の表示のまま）。
+    const read = () => { void load().then(receive, () => {}); };
+    window.addEventListener(NOTIFICATIONS_READ_EVENT, read);
+    return () => {
+      stop();
+      window.removeEventListener(NOTIFICATIONS_READ_EVENT, read);
+    };
+  }, [userId]);
 
   return (
     <Link

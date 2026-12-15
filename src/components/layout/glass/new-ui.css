@@ -1,29 +1,29 @@
 /* Glass is the shared display. In-flow surfaces use tint/edges rather
    than a live backdrop filter per row. Only floating overlays sample a backdrop. */
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) {
+:where([data-new-ui-surface]) {
   --ui-edge: rgb(255 255 255 / .85);
   --ui-line: rgb(32 46 70 / .09);
   --ui-neutral: linear-gradient(155deg, #fffffff0, #ffffffc7);
   --ui-shadow: inset 0 1px 0 #ffffffc7, 0 2px 8px #25324a0a;
   --ui-selected: #e8f2ff;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-panel], [data-ui-section]) {
+:where([data-new-ui-surface]) :is([data-ui-panel], [data-ui-section]) {
   border-radius: var(--radius-panel);
   border-color: var(--ui-line);
   background: linear-gradient(155deg, #fffffff2, #ffffffd9);
   box-shadow: inset 0 1px 0 #fff, 0 3px 12px #27364c07;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-panel] [data-ui-panel] {
+:where([data-new-ui-surface]) [data-ui-panel] [data-ui-panel] {
   border-radius: var(--radius-card);
   box-shadow: none;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-panel][data-ui-embedded] {
+:where([data-new-ui-surface]) [data-ui-panel][data-ui-embedded] {
   background: transparent; border: 0; border-radius: 0; box-shadow: none;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-panel][data-ui-tone="danger"] {
+:where([data-new-ui-surface]) [data-ui-panel][data-ui-tone="danger"] {
   background: #fff3f1; border-color: #d332294d;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-action], [data-ui-choice]) {
+:where([data-new-ui-surface]) :is([data-ui-action], [data-ui-choice]) {
   min-height: 44px;
   min-width: 44px;
   border-radius: 999px;
@@ -37,24 +37,24 @@
   transition: background-color 120ms ease-out, scale 160ms cubic-bezier(.2,.8,.2,1), box-shadow 120ms ease-out;
 }
 /* Keep contents centred when a legacy 28/32px target becomes a 44px control. */
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action] {
+:where([data-new-ui-surface]) [data-ui-action] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding-inline: 12px;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action]:is([data-ui-action="icon"], [data-ui-size="icon"]) {
+:where([data-new-ui-surface]) [data-ui-action]:is([data-ui-action="icon"], [data-ui-size="icon"]) {
   padding: 0;
   flex-shrink: 0;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action] > svg { flex-shrink: 0; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action="icon"] > svg { margin: 0; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action="row"] { justify-content: flex-start; border-radius: var(--radius-card); }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action="tile"] { padding-inline: 4px; border-radius: var(--radius-card); }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-nav-placeholder] { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; padding: 0; }
+:where([data-new-ui-surface]) [data-ui-action] > svg { flex-shrink: 0; }
+:where([data-new-ui-surface]) [data-ui-action="icon"] > svg { margin: 0; }
+:where([data-new-ui-surface]) [data-ui-action="row"] { justify-content: flex-start; border-radius: var(--radius-card); }
+:where([data-new-ui-surface]) [data-ui-action="tile"] { padding-inline: 4px; border-radius: var(--radius-card); }
+:where([data-new-ui-surface]) [data-ui-nav-placeholder] { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; padding: 0; }
 /* Social reactions belong to the content, not to the glass navigation layer.
    Keep a comfortable hit area without drawing a surface around icon + count. */
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-reaction] {
+:where([data-new-ui-surface]) [data-ui-reaction] {
   min-height: 44px;
   min-width: 44px;
   padding-inline: 0;
@@ -65,100 +65,100 @@
   justify-content: flex-start;
   -webkit-tap-highlight-color: transparent;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-reaction] > svg { flex-shrink: 0; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-reaction]:is(:active, [data-glass-pressed]) { opacity: .6; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-reaction]:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action][data-ui-variant="primary"] {
+:where([data-new-ui-surface]) [data-ui-reaction] > svg { flex-shrink: 0; }
+:where([data-new-ui-surface]) [data-ui-reaction]:is(:active, [data-glass-pressed]) { opacity: .6; }
+:where([data-new-ui-surface]) [data-ui-reaction]:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+:where([data-new-ui-surface]) [data-ui-action][data-ui-variant="primary"] {
   background: linear-gradient(160deg, #398cf9, #0766d7);
   border-color: #ffffff55;
   color: #fff;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action="text"] {
+:where([data-new-ui-surface]) [data-ui-action="text"] {
   display: inline-flex; align-items: center; justify-content: center;
   padding-inline: 12px; vertical-align: middle;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action]:is([data-ui-variant="danger"], [data-ui-tone="danger"]) {
+:where([data-new-ui-surface]) [data-ui-action]:is([data-ui-variant="danger"], [data-ui-tone="danger"]) {
   background: linear-gradient(150deg, #fff6f5, #ffe5e1);
   border-color: #d3322926;
   color: var(--color-danger-ink);
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action][data-ui-tone="primary"] {
+:where([data-new-ui-surface]) [data-ui-action][data-ui-tone="primary"] {
   color: var(--color-accent-ink);
   background: linear-gradient(155deg, #fff, #e5f0ff);
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action][data-ui-variant="ghost"] {
+:where([data-new-ui-surface]) [data-ui-action][data-ui-variant="ghost"] {
   background: transparent;
   box-shadow: none;
   border-color: transparent;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-action], [data-ui-choice]):is([aria-pressed="true"], [aria-current="page"], [aria-selected="true"], [data-ui-active="true"]),
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-choice-row][aria-pressed="true"],
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-choice], [data-ui-choice-row]):has(input:checked) {
+:where([data-new-ui-surface]) :is([data-ui-action], [data-ui-choice]):is([aria-pressed="true"], [aria-current="page"], [aria-selected="true"], [data-ui-active="true"]),
+:where([data-new-ui-surface]) [data-ui-choice-row][aria-pressed="true"],
+:where([data-new-ui-surface]) :is([data-ui-choice], [data-ui-choice-row]):has(input:checked) {
   color: var(--color-accent-ink);
   background: linear-gradient(155deg, #fafdff, var(--ui-selected));
   border-color: #0875ed59;
   box-shadow: inset 0 1px 0 #fff, 0 1px 6px #176bb51a;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action][data-ui-tone="danger"][aria-pressed="true"] { color: var(--color-danger-ink); background: #fff0ee; border-color: #d3322966; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-action], [data-ui-choice]):is(:active, [data-glass-pressed]) {
+:where([data-new-ui-surface]) [data-ui-action][data-ui-tone="danger"][aria-pressed="true"] { color: var(--color-danger-ink); background: #fff0ee; border-color: #d3322966; }
+:where([data-new-ui-surface]) :is([data-ui-action], [data-ui-choice]):is(:active, [data-glass-pressed]) {
   scale: .975;
   opacity: 1;
   box-shadow: inset 0 0 0 1px #619ce94d;
   transition-duration: 70ms;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-action], [data-ui-choice], [data-ui-toggle]):disabled {
+:where([data-new-ui-surface]) :is([data-ui-action], [data-ui-choice], [data-ui-toggle]):disabled {
   opacity: .45;
   scale: none;
   cursor: not-allowed;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-action], [data-ui-choice], [data-ui-choice-row], [data-ui-row], [data-ui-disclosure], [data-ui-toggle], [data-ui-cell]):focus-visible {
+:where([data-new-ui-surface]) :is([data-ui-action], [data-ui-choice], [data-ui-choice-row], [data-ui-row], [data-ui-disclosure], [data-ui-toggle], [data-ui-cell]):focus-visible {
   outline: 2px solid #0875ed;
   outline-offset: 2px;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-row], [data-ui-disclosure], [data-ui-toggle], [data-ui-choice-row]) {
+:where([data-new-ui-surface]) :is([data-ui-row], [data-ui-disclosure], [data-ui-toggle], [data-ui-choice-row]) {
   min-height: 44px;
   border-radius: var(--radius-xl);
   transition: background-color 120ms ease-out;
   -webkit-tap-highlight-color: transparent;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-row], [data-ui-disclosure], [data-ui-toggle]):is(:active, [data-glass-pressed]) {
+:where([data-new-ui-surface]) :is([data-ui-row], [data-ui-disclosure], [data-ui-toggle]):is(:active, [data-glass-pressed]) {
   background-color: #0875ed0d;
   opacity: 1;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-row][aria-pressed="true"] { background-color: var(--ui-selected); color: var(--color-accent-ink); }
+:where([data-new-ui-surface]) [data-ui-row][aria-pressed="true"] { background-color: var(--ui-selected); color: var(--color-accent-ink); }
 /* Navigation rows share one outer card. Only the outside corners are rounded,
    so the internal divider stays straight and focus remains inside the card. */
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-navigation-list] > [data-ui-row] {
+:where([data-new-ui-surface]) [data-ui-navigation-list] > [data-ui-row] {
   min-height: 56px;
   border-radius: 0;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-navigation-list] > [data-ui-row]:first-child {
+:where([data-new-ui-surface]) [data-ui-navigation-list] > [data-ui-row]:first-child {
   border-top-left-radius: inherit;
   border-top-right-radius: inherit;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-navigation-list] > [data-ui-row]:last-child {
+:where([data-new-ui-surface]) [data-ui-navigation-list] > [data-ui-row]:last-child {
   border-bottom-left-radius: inherit;
   border-bottom-right-radius: inherit;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-navigation-list] > [data-ui-row]:focus-visible {
+:where([data-new-ui-surface]) [data-ui-navigation-list] > [data-ui-row]:focus-visible {
   outline-offset: -3px;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-choice-row] {
+:where([data-new-ui-surface]) [data-ui-choice-row] {
   border: 1px solid var(--ui-line);
   border-radius: var(--radius-card);
   background: var(--ui-neutral);
   box-shadow: var(--ui-shadow);
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-choice-row] > input { flex-shrink: 0; accent-color: #0875ed; }
+:where([data-new-ui-surface]) [data-ui-choice-row] > input { flex-shrink: 0; accent-color: #0875ed; }
 /* Repeated form choices share one quiet container. The native checkbox is the
    selected state; drawing a glass surface around every row obscures the form. */
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist] {
+:where([data-new-ui-surface]) [data-ui-checklist] {
   border: 1px solid var(--ui-line);
   border-radius: var(--radius-card);
   background: #fff;
   box-shadow: none;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist-row] {
+:where([data-new-ui-surface]) [data-ui-checklist-row] {
   min-height: 48px;
   min-width: 0;
   border: 0;
@@ -169,34 +169,34 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist] > [data-ui-checklist-row] { margin-block: 0; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist]:empty { display: none; }
+:where([data-new-ui-surface]) [data-ui-checklist] > [data-ui-checklist-row] { margin-block: 0; }
+:where([data-new-ui-surface]) [data-ui-checklist]:empty { display: none; }
 /* Legacy divide-y supplies bottom borders; keep a single divider per row. */
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist] > * { border-bottom-width: 0; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist] > * + * { border-top: 1px solid var(--ui-line); }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist-row] > input { flex-shrink: 0; accent-color: #0875ed; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist-row]:has(input:disabled) { cursor: default; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist-row]:has(input:focus-visible) { outline: 2px solid #0875ed; outline-offset: -2px; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist] [data-ui-field] { border-radius: var(--radius-xl); background: #fff; box-shadow: none; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist-heading] { flex-wrap: wrap; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-checklist-heading] > :first-child { min-width: 0; flex: 1 1 8rem; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-duty-role-heading] { flex-wrap: wrap; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-duty-role-heading] > :first-child { min-width: 0; flex: 1 1 12rem; overflow-wrap: anywhere; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-duty-role-heading] > [data-ui-group] { max-width: 100%; flex-wrap: wrap; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) a[data-ui-row]:has(> [data-ui-panel]) { display: block; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-field], :where(input[type="search"])) {
+:where([data-new-ui-surface]) [data-ui-checklist] > * { border-bottom-width: 0; }
+:where([data-new-ui-surface]) [data-ui-checklist] > * + * { border-top: 1px solid var(--ui-line); }
+:where([data-new-ui-surface]) [data-ui-checklist-row] > input { flex-shrink: 0; accent-color: #0875ed; }
+:where([data-new-ui-surface]) [data-ui-checklist-row]:has(input:disabled) { cursor: default; }
+:where([data-new-ui-surface]) [data-ui-checklist-row]:has(input:focus-visible) { outline: 2px solid #0875ed; outline-offset: -2px; }
+:where([data-new-ui-surface]) [data-ui-checklist] [data-ui-field] { border-radius: var(--radius-xl); background: #fff; box-shadow: none; }
+:where([data-new-ui-surface]) [data-ui-checklist-heading] { flex-wrap: wrap; }
+:where([data-new-ui-surface]) [data-ui-checklist-heading] > :first-child { min-width: 0; flex: 1 1 8rem; }
+:where([data-new-ui-surface]) [data-ui-duty-role-heading] { flex-wrap: wrap; }
+:where([data-new-ui-surface]) [data-ui-duty-role-heading] > :first-child { min-width: 0; flex: 1 1 12rem; overflow-wrap: anywhere; }
+:where([data-new-ui-surface]) [data-ui-duty-role-heading] > [data-ui-group] { max-width: 100%; flex-wrap: wrap; }
+:where([data-new-ui-surface]) a[data-ui-row]:has(> [data-ui-panel]) { display: block; }
+:where([data-new-ui-surface]) :is([data-ui-field], :where(input[type="search"])) {
   border-radius: var(--radius-card);
   background: #ffffffc9;
   border: 1px solid #263b591c;
   box-shadow: inset 0 1px 3px #253d5605;
   transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-field]:focus-visible {
+:where([data-new-ui-surface]) [data-ui-field]:focus-visible {
   border-color: #0875ed99;
   outline: 2px solid #0875ed38;
   outline-offset: 1px;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) button[data-ui-field] { min-height: 44px; height: auto; padding-block: 9px; }
+:where([data-new-ui-surface]) button[data-ui-field] { min-height: 44px; height: auto; padding-block: 9px; }
 /* Comments keep a single quiet edge while typing, including touch focus.
    Keep a visible keyboard cue on actions without the blue outer frame. */
 [data-ui-comments] textarea[data-ui-field]:focus {
@@ -211,51 +211,51 @@
   [data-ui-comments] textarea[data-ui-field]:focus { border-color: Highlight; }
   [data-ui-comments] [data-ui-action]:focus-visible { outline-color: Highlight; }
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) input[data-ui-field] { min-height: 44px; }
+:where([data-new-ui-surface]) input[data-ui-field] { min-height: 44px; }
 /* Writing uses quiet white sections and clear labels. Glass stays on actions. */
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-record-form] > [data-ui-record-field] {
+:where([data-new-ui-surface]) [data-ui-record-form] > [data-ui-record-field] {
   min-width: 0;
   padding: 14px;
   border: 1px solid var(--ui-line);
   border-radius: var(--radius-card);
   background: #fff;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-record-field] > .section-label {
+:where([data-new-ui-surface]) [data-ui-record-field] > .section-label {
   color: var(--color-ink);
   font-size: var(--text-sm);
   line-height: 1.5;
   margin-bottom: 10px;
   overflow-wrap: anywhere;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-record-field] [data-ui-field]:not([data-ui-field="metric"]) {
+:where([data-new-ui-surface]) [data-ui-record-field] [data-ui-field]:not([data-ui-field="metric"]) {
   min-height: 48px;
   border-radius: var(--radius-xl);
   background: #f5f7fa;
   border-color: transparent;
   box-shadow: none;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-record-field] textarea[data-ui-field] { min-height: 96px; line-height: 1.6; }
+:where([data-new-ui-surface]) [data-ui-record-field] textarea[data-ui-field] { min-height: 96px; line-height: 1.6; }
 /* The #tag highlight layer under a record textarea takes the field's look. */
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-record-field] [data-ui-field-mirror] {
+:where([data-new-ui-surface]) [data-ui-record-field] [data-ui-field-mirror] {
   border-radius: var(--radius-xl);
   background: #f5f7fa;
   border-color: transparent;
   line-height: 1.6;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-intensity-grid] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-intensity] [data-ui-panel] { border-radius: var(--radius-xl); background: #f5f7fa; box-shadow: none; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-field="metric"] {
+:where([data-new-ui-surface]) [data-ui-intensity-grid] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+:where([data-new-ui-surface]) [data-ui-intensity] [data-ui-panel] { border-radius: var(--radius-xl); background: #f5f7fa; box-shadow: none; }
+:where([data-new-ui-surface]) [data-ui-field="metric"] {
   min-width: 0; min-height: 44px; background: transparent; border-color: transparent; box-shadow: none; border-radius: var(--radius-xl);
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-field="metric"] + span { white-space: nowrap; flex-shrink: 0; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-range] { min-height: 44px; accent-color: #0875ed; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-drag-handle] { min-width: 44px; border-radius: var(--radius-xl); }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-link], [data-ui-chart-bar], [data-ui-drag-handle], [data-ui-range]):focus-visible { outline: 2px solid #0875ed; outline-offset: 2px; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-link]:hover { text-decoration: underline; text-underline-offset: 3px; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-group] {
+:where([data-new-ui-surface]) [data-ui-field="metric"] + span { white-space: nowrap; flex-shrink: 0; }
+:where([data-new-ui-surface]) [data-ui-range] { min-height: 44px; accent-color: #0875ed; }
+:where([data-new-ui-surface]) [data-ui-drag-handle] { min-width: 44px; border-radius: var(--radius-xl); }
+:where([data-new-ui-surface]) :is([data-ui-link], [data-ui-chart-bar], [data-ui-drag-handle], [data-ui-range]):focus-visible { outline: 2px solid #0875ed; outline-offset: 2px; }
+:where([data-new-ui-surface]) [data-ui-link]:hover { text-decoration: underline; text-underline-offset: 3px; }
+:where([data-new-ui-surface]) [data-ui-group] {
   border-radius: var(--radius-panel);
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-group="segmented"] {
+:where([data-new-ui-surface]) [data-ui-group="segmented"] {
   height: auto;
   min-height: 48px;
   border-radius: 999px;
@@ -263,39 +263,39 @@
   gap: 2px;
   background: #dfe2e680;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-group="segmented"] > [data-ui-action] {
+:where([data-new-ui-surface]) [data-ui-group="segmented"] > [data-ui-action] {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-group="segmented"] > [data-ui-action]:is([aria-pressed="true"], [aria-selected="true"]) {
+:where([data-new-ui-surface]) [data-ui-group="segmented"] > [data-ui-action]:is([aria-pressed="true"], [aria-selected="true"]) {
   background: var(--ui-neutral);
   color: var(--color-accent-ink);
   border-color: var(--ui-edge);
   box-shadow: var(--ui-shadow);
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-toolbar="search"] input[type="search"] { padding-right: 56px; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-action="clear"] { right: 2px; justify-content: center; box-shadow: none; background: transparent; border-color: transparent; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-switch-track] {
+:where([data-new-ui-surface]) [data-ui-toolbar="search"] input[type="search"] { padding-right: 56px; }
+:where([data-new-ui-surface]) [data-ui-action="clear"] { right: 2px; justify-content: center; box-shadow: none; background: transparent; border-color: transparent; }
+:where([data-new-ui-surface]) [data-ui-switch-track] {
   height: 28px;
   width: 48px;
   padding: 3px;
   --switch-travel: 20px;
   box-shadow: inset 0 1px 2px #102c291c;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-switch-thumb] {
+:where([data-new-ui-surface]) [data-ui-switch-thumb] {
   height: 22px;
   width: 22px;
   background: linear-gradient(145deg, #fff, #f4f7fa);
   border: 1px solid #fff;
   box-shadow: 0 1px 4px #12332633;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-swatches] {
+:where([data-new-ui-surface]) [data-ui-swatches] {
   grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-swatches] :is([data-ui-action], [data-ui-choice]) { background-image: none; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-row-container] { padding: 0; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-status] {
+:where([data-new-ui-surface]) [data-ui-swatches] :is([data-ui-action], [data-ui-choice]) { background-image: none; }
+:where([data-new-ui-surface]) [data-ui-row-container] { padding: 0; }
+:where([data-new-ui-surface]) [data-ui-status] {
   display: inline-flex;
   align-items: center;
   border: 1px solid #ffffffcf;
@@ -304,14 +304,14 @@
   background: #ffffffd9;
   color: #536172;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-status="positive"] { color: var(--color-success-ink); background: #e4f6e9; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-status="negative"] { color: var(--color-danger-ink); background: #fff0ee; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-table] {
+:where([data-new-ui-surface]) [data-ui-status="positive"] { color: var(--color-success-ink); background: #e4f6e9; }
+:where([data-new-ui-surface]) [data-ui-status="negative"] { color: var(--color-danger-ink); background: #fff0ee; }
+:where([data-new-ui-surface]) [data-ui-table] {
   border-color: var(--ui-line);
   background: #ffffffd9;
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-cell]:is(:active, [data-glass-pressed]) { background: #0875ed14; }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-poll-option] {
+:where([data-new-ui-surface]) [data-ui-cell]:is(:active, [data-glass-pressed]) { background: #0875ed14; }
+:where([data-new-ui-surface]) [data-ui-poll-option] {
   border-radius: var(--radius-card);
   border-color: #263b591c;
   background-color: #ffffffd9;
@@ -350,7 +350,7 @@
   box-shadow: var(--ui-shadow);
 }
 [data-new-ui-surface][data-ui-sidebar] [aria-current="page"] { background: var(--ui-neutral); color: var(--color-accent-ink); border: 1px solid #fff; box-shadow: var(--ui-shadow); }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-composer] {
+:where([data-new-ui-surface]) [data-ui-composer] {
   bottom: max(12px, calc(var(--ui-composer-inset, 0px) + 12px));
   border: 1px solid #ffffffc9;
   border-radius: var(--radius-panel);
@@ -359,25 +359,25 @@
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
 }
-:where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-thread] { padding-bottom: calc(var(--ui-composer-height, 64px) + 12px); }
+:where([data-new-ui-surface]) [data-ui-thread] { padding-bottom: calc(var(--ui-composer-height, 64px) + 12px); }
 @media (max-width: 767px) {
-  :where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-composer] {
+  :where([data-new-ui-surface]) [data-ui-composer] {
     bottom: max(var(--app-bottom-clear), calc(var(--ui-composer-inset, 0px) + 12px));
     inset-inline: 12px;
     width: calc(100% - 24px);
     max-width: 424px;
   }
-  :where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-composer][data-keyboard] {
+  :where([data-new-ui-surface]) [data-ui-composer][data-keyboard] {
     bottom: calc(var(--ui-composer-inset, 0px) + 8px);
   }
-  :where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is(input, textarea, select)[data-ui-field]:not([data-ui-field="metric"]) { min-height: 44px; font-size: var(--text-base); }
+  :where([data-new-ui-surface]) :is(input, textarea, select)[data-ui-field]:not([data-ui-field="metric"]) { min-height: 44px; font-size: var(--text-base); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   [data-new-ui-surface][data-ui-select-menu],
-  :where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) [data-ui-composer] { background: #f6f8fb; }
+  :where([data-new-ui-surface]) [data-ui-composer] { background: #f6f8fb; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  :where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-action], [data-ui-choice], [data-ui-choice-row], [data-ui-panel], [data-ui-section], [data-ui-field], [data-ui-composer]),
+  :where([data-new-ui-surface]) :is([data-ui-action], [data-ui-choice], [data-ui-choice-row], [data-ui-panel], [data-ui-section], [data-ui-field], [data-ui-composer]),
   [data-new-ui-surface]:is([data-ui-dialog], [data-ui-select-menu], [data-ui-sidebar]), [data-new-ui-surface] [data-ui-toast] {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -386,10 +386,10 @@
     color: CanvasText !important;
     box-shadow: none !important;
   }
-  :where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-action], [data-ui-choice])[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  :where([data-new-ui-surface]) :is([data-ui-action], [data-ui-choice])[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-action], [data-ui-choice], [data-ui-row], [data-ui-disclosure], [data-ui-toggle], [data-ui-field]),
+  :where([data-new-ui-surface]) :is([data-ui-action], [data-ui-choice], [data-ui-row], [data-ui-disclosure], [data-ui-toggle], [data-ui-field]),
   [data-new-ui-surface].sheet-content, [data-new-ui-surface].sheet-overlay { animation: none; transition: none; }
-  :where(.app-main:has(> [data-new-ui]), [data-new-ui-surface]) :is([data-ui-action], [data-ui-choice]):is(:active, [data-glass-pressed]) { scale: none; }
+  :where([data-new-ui-surface]) :is([data-ui-action], [data-ui-choice]):is(:active, [data-glass-pressed]) { scale: none; }
 }

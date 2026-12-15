@@ -1,6 +1,6 @@
 "use client";
 
-import { format, isPast } from "date-fns";
+import { format } from "date-fns";
 import { ja } from "date-fns/locale";
 import { CalendarClock, ChevronDown } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -10,6 +10,8 @@ import { NoticeActions } from "@/components/cards/NoticeActions";
 import { Linkify } from "@/components/common/Linkify";
 import { NoticeReactions } from "@/components/features/NoticeReactions";
 import { cn } from "@/lib/utils";
+import { jstToday } from "@/lib/date";
+import { noticeDeadlineStatus, type NoticeDeadlineTone } from "@/lib/notice-deadline";
 import type { NoticeWithReactions } from "@/types";
 
 /**
@@ -35,8 +37,10 @@ export function NoticeCard({
   searchSnippet?: string | null;
 }) {
   const meta = NOTICE_CATEGORIES[notice.category];
-  const deadline = notice.deadline ? new Date(notice.deadline + "T23:59:59") : null;
-  const overdue = deadline ? isPast(deadline) : false;
+  // 締切日はJSTの日付。表示用の Date は日付だけを使う（時刻・タイムゾーンに左右されない）。
+  const deadline = notice.deadline ? new Date(`${notice.deadline}T00:00:00`) : null;
+  const deadlineStatus = noticeDeadlineStatus(notice.deadline, jstToday());
+  const overdue = deadlineStatus?.tone === "overdue";
 
   return (
     <Card id={`notice-${notice.id}`} className="scroll-mt-16 p-4">
@@ -58,6 +62,15 @@ export function NoticeCard({
           <div className="flex items-center gap-2">
             <Badge style={{ backgroundColor: meta.bg, color: meta.color }}>{meta.label}</Badge>
             {notice.archived_at && <span className="text-micro text-muted">アーカイブ済み</span>}
+            {deadlineStatus && (
+              <span
+                className={cn("inline-flex shrink-0 items-center gap-0.5 text-micro font-semibold", DEADLINE_TONE_CLASS[deadlineStatus.tone])}
+                suppressHydrationWarning
+              >
+                <CalendarClock size={12} aria-hidden />
+                {deadlineStatus.label}
+              </span>
+            )}
             <span className="text-micro ml-auto">
               {format(new Date(notice.created_at), "M月d日", { locale: ja })}
             </span>
@@ -107,6 +120,14 @@ export function NoticeCard({
     </Card>
   );
 }
+
+/** 色は補助。状態は文言（本日締切・明日締切・期限切れ・M/D締切）で伝える。 */
+const DEADLINE_TONE_CLASS: Record<NoticeDeadlineTone, string> = {
+  today: "text-[#ff3b30]",
+  tomorrow: "text-[#ff3b30]",
+  upcoming: "text-muted2",
+  overdue: "text-muted",
+};
 
 function HighlightedText({ text, tokens }: { text: string; tokens: string[] }) {
   if (tokens.length === 0) return text;

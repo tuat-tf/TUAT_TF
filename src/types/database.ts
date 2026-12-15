@@ -2329,6 +2329,11 @@ export type Database = {
       festival_adjust_stock: {Args:{p_item_id:string;p_delta:number};Returns:number|null}
       festival_undo_stock_event: {Args:{p_event_id:string};Returns:number|null}
       get_competition_meet: {Args:{p_competition_id:string};Returns:Json}
+      search_notices: {
+        Args: { p_tokens: string[]; p_categories: string[]; p_deadline: string; p_acknowledgement: string; p_before_created_at: string | null; p_before_id: string | null }
+        Returns: Database["public"]["Tables"]["notices"]["Row"][]
+      }
+      get_home_notices: { Args: never; Returns: Database["public"]["Tables"]["notices"]["Row"][] }
       get_note_content_counts: {
         Args: { requested_note_ids: string[] }
         Returns: { note_id: string; article_count: number; child_count: number; thread_count: number }[]
@@ -2426,6 +2431,10 @@ export type Database = {
         Args: { p_query: string; p_before_at?: string | null; p_before_id?: string | null; p_limit?: number }
         Returns: { kind: string; id: string; created_at: string }[]
       }
+      recent_hashtags: {
+        Args: { p_limit?: number }
+        Returns: { tag: string; uses: number; score: number }[]
+      }
       get_comment_like_state: {
         Args: { comment_ids: string[] }
         Returns: { comment_id: string; likes_count: number; liked_by_me: boolean }[]
@@ -2477,6 +2486,18 @@ export type Database = {
         Returns: string
       }
       is_admin: { Args: never; Returns: boolean }
+      merge_competition_event_name: {
+        Args: { expected_in: number; from_in: string; to_in: string }
+        Returns: { current_count: number; updated: number }[]
+      }
+      reorder_competition_events: {
+        Args: { names_in: string[] }
+        Returns: number
+      }
+      reorder_competitions: {
+        Args: { ids_in: string[] }
+        Returns: number
+      }
       set_relay_leg_runner: {
         Args: { leg_in: number; runner_in: string; team_id_in: string }
         Returns: number

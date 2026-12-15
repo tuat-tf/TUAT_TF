@@ -4,7 +4,7 @@
 
 | 処理 | 日本時間 | API |
 |---|---|---|
-| 記録同期 | 毎日0時 | POST /api/sheets/sync |
+| 記録の取り込み（[動き](../../docs/SHEETS-SYNC-PLAN.md)） | 毎日0時 | POST /api/sheets/sync |
 | 大会同期 | 5分ごと | POST /api/competition-program/sync |
 | 期限切れ整理 | 毎日12:17 | GET /api/cron/cleanup-stories |
 | 通知の配信 | 1分ごと（`LOCAL_WEB_PUSH_ENABLED=true` のとき） | POST /api/push/deliver |

@@ -7,6 +7,8 @@ import { jstToday, shiftMonth } from "@/lib/date";
 import { finishedHomeCompetitions, isCompetitionFinished, selectHomeCompetition } from "@/lib/competition-lifecycle";
 import { readCompetitionProgramEntries } from "@/lib/competition-program-query";
 import { readRelayLegs } from "@/lib/competition-relay-teams";
+import { blocksFromRow } from "@/lib/profile-normalize";
+import { normalizePbRecordRow } from "@/lib/query-normalize";
 import type {
   CompetitionRow,
   CompetitionGoalRow,
@@ -25,7 +27,7 @@ export async function getCompetitions() {
     .order("sort_order")
     .order("starts_on", { ascending: false });
   if (error) throw error;
-  return (data ?? []) as CompetitionRow[];
+  return (data ?? []) satisfies CompetitionRow[];
 }
 
 /** 種目マスタ（表示順） */
@@ -47,7 +49,7 @@ export async function getHomeCompetition() {
     .from("competitions")
     .select(COMPETITION_SELECT);
   if (error) throw error;
-  const rows = (data ?? []) as CompetitionRow[];
+  const rows: CompetitionRow[] = data ?? [];
   const today = jstToday();
   // 終了した大会はカウントダウン・目標・進行中の表示をやめ、「終了・結果を見る」の1行にそろえる。
   const selected = selectHomeCompetition(rows);
@@ -73,7 +75,10 @@ export async function getCompetitionGoals(competitionId: string) {
     getCompetitionEvents(),
   ]);
   if (goalResult.error) throw goalResult.error;
-  const rows = (goalResult.data ?? []) as unknown as CompetitionGoalRow[];
+  const rows: CompetitionGoalRow[] = (goalResult.data ?? []).map((goal) => ({
+    ...goal,
+    author: goal.author && { display_name: goal.author.display_name, blocks: blocksFromRow(goal.author.blocks) },
+  }));
   const userIds = [...new Set(rows.map((g) => g.user_id))];
   const { data: bests, error: bestError } = userIds.length
     ? await supabase
@@ -86,7 +91,7 @@ export async function getCompetitionGoals(competitionId: string) {
   return {
     goals: rows,
     events,
-    personalBests: (bests ?? []) as PersonalBestRow[],
+    personalBests: (bests ?? []) satisfies PersonalBestRow[],
   };
 }
 
@@ -102,10 +107,10 @@ export async function getCompetitionResults(competition: Pick<CompetitionRow, "i
     fetchAllPages((from, to) => supabase.from("pb_records").select(select).eq("competition_id", competition.id).order("id").range(from, to)),
     fetchAllPages((from, to) => supabase.from("pb_records").select(select).is("competition_id", null).not("meet_name", "is", null).in("recorded_on", competitionDays(competition.starts_on, competition.ends_on)).order("id").range(from, to)),
   ]);
-  const rows = [
-    ...(linked ?? []),
-    ...((typed ?? []) as unknown as PbRecord[]).filter((r) => isTypedResultOf(r, competition)),
-  ] as unknown as (PbRecord & { author: { display_name: string } | null })[];
+  const rows: (PbRecord & { author: { display_name: string } | null })[] = [
+    ...linked,
+    ...typed.filter((r) => isTypedResultOf(r, competition)),
+  ].map(normalizePbRecordRow);
   return rows.sort((a, b) => a.event_name.localeCompare(b.event_name, "ja"));
 }
 
@@ -154,7 +159,7 @@ export async function getCompetitionById(id: string) {
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error("大会を取得できませんでした");
-  return (data as CompetitionRow | null) ?? null;
+  return (data satisfies CompetitionRow | null) ?? null;
 }
 
 /**

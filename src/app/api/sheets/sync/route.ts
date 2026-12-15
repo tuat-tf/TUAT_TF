@@ -23,7 +23,7 @@ type SyncChunk = {
 /**
  * 練習記録のスプシ⇔アプリ連携を実行する。
  * 認可は2系統:
- *   - pg_cron（毎日0時JST）: ヘッダ `Authorization: Bearer <SHEET_SYNC_SECRET>`
+ *   - 定期処理（ops/pc-jobs、毎日0時JST）: ヘッダ `Authorization: Bearer <SHEET_SYNC_SECRET>`
  *   - 管理者の手動実行: ログイン中かつ「部員・ロール管理」権限
  */
 export async function POST(request: Request) {

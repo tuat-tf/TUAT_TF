@@ -3,7 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { normalizeNoteArticleRow, normalizeNoteRow, normalizeThreadPostRow, normalizeThreadRow } from "@/lib/query-normalize";
 import type { ThreadPostWithAuthor, ThreadWithAuthor, NoteArticleWithAuthor, NotePollOption, NoteWithRelations } from "@/types";
-import { isPresent } from "./internal";
+import { isPresent, pollOptionsFromJson } from "./internal";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 
 const NOTE_SELECT = `
@@ -204,7 +204,7 @@ async function attachNotePolls(
   const byArticle = new Map(
     (data ?? []).map((row) => [
       row.article_id,
-      (Array.isArray(row.options) ? row.options : []) as unknown as NotePollOption[],
+      pollOptionsFromJson(row.options, "article_id") satisfies NotePollOption[],
     ]),
   );
   return articles.map((article) => {

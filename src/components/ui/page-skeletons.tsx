@@ -70,6 +70,26 @@ export function ActivitySkeleton() {
   return <LoadingRegion label="投稿" className=""><div className="space-y-3">{[0, 1, 2].map(i => <Card key={i} lines={i === 0 ? 2 : 1} />)}</div></LoadingRegion>;
 }
 
+// ホームの後から出る欄（集計・ノート・タイムライン）。全体の読み込み中と、欄ごとの読み込み中で同じ形を使う。
+function HomeSummaryBlock() {
+  return <section className="min-w-0"><div className="grid grid-cols-2 gap-3">{[0, 1].map(i => <Panel key={i} className="p-4"><div className="flex h-[18px] items-center"><Skeleton className="h-2.5 w-full max-w-32" /></div><div className="mt-1 flex h-9 items-center"><Skeleton className="h-7 w-20 max-w-full" /></div></Panel>)}</div></section>;
+}
+function HomeNotesBlock() {
+  return <section className="min-w-0 space-y-2"><div className="flex h-11 items-center"><Label /></div>{[0, 1].map(i => <Panel key={i} className="flex items-start gap-3 p-4"><Skeleton className="mt-0.5 h-[19px] w-[19px] shrink-0 rounded" /><div className="min-w-0 flex-1"><div className="flex h-[22.5px] items-center"><Skeleton className="h-3.5 w-32 max-w-full" /></div><div className="mt-1 flex h-[18px] items-center"><Skeleton className="h-2.5 w-24" /></div></div></Panel>)}</section>;
+}
+function HomeFeedBlock() {
+  return <section className="min-w-0 space-y-2"><Label /><Card lines={2} /></section>;
+}
+const HOME_SECTION_SKELETONS = {
+  summary: { label: "練習の集計", Block: HomeSummaryBlock },
+  notes: { label: "ノート", Block: HomeNotesBlock },
+  feed: { label: "タイムライン", Block: HomeFeedBlock },
+} as const;
+export function HomeSectionSkeleton({ section }: { section: keyof typeof HOME_SECTION_SKELETONS }) {
+  const { label, Block } = HOME_SECTION_SKELETONS[section];
+  return <LoadingRegion label={label} className=""><Block /></LoadingRegion>;
+}
+
 export function HomeSkeleton({ withHeader = true }: { withHeader?: boolean } = {}) {
   return <LoadingRegion label="ホーム">
     {withHeader && <Title title="ホーム" action />}
@@ -77,10 +97,10 @@ export function HomeSkeleton({ withHeader = true }: { withHeader?: boolean } = {
       <Panel className="flex items-center gap-3 p-4 lg:col-span-2"><Skeleton className="h-5 w-5 shrink-0 rounded-full" /><Skeleton className="h-3 min-w-0 flex-1" /><Skeleton className="h-3 w-3 shrink-0" /></Panel>
       <section className="min-w-0 space-y-2 lg:col-span-2"><Label /><Panel className="space-y-3 p-4"><div className="flex items-center justify-between gap-4"><Skeleton className="h-4 w-40 max-w-full" /><Skeleton className="h-5 w-16 shrink-0 rounded-full" /></div><Skeleton className="h-2.5 w-28" /></Panel></section>
       <section className="min-w-0 space-y-2"><Label /><Panel className="space-y-4 p-4"><div className="flex justify-between gap-3"><Skeleton className="h-3.5 w-24" /><Skeleton className="h-3 w-16" /></div><Skeleton className="h-3 w-4/5" /><Skeleton className="h-3 w-3/5" /><div className="border-t border-separator/70 pt-3"><Skeleton className="h-3 w-1/2" /></div></Panel></section>
-      <section className="min-w-0"><div className="grid grid-cols-2 gap-3">{[0, 1].map(i => <Panel key={i} className="p-4"><div className="flex h-[18px] items-center"><Skeleton className="h-2.5 w-full max-w-32" /></div><div className="mt-1 flex h-9 items-center"><Skeleton className="h-7 w-20 max-w-full" /></div></Panel>)}</div></section>
+      <HomeSummaryBlock />
       <div className="min-w-0 space-y-5"><section className="space-y-2"><div className="flex h-11 items-center"><Label /></div><ScheduleCard /></section><section className="space-y-2"><div className="flex h-11 items-center"><Label /></div>{[0, 1, 2].map(i => <Panel key={i} className="flex items-center gap-3 p-3"><div className="flex w-10 shrink-0 flex-col items-center"><div className="flex h-[15px] items-center"><Skeleton className="h-2 w-3" /></div><div className="flex h-[25px] items-center"><Skeleton className="h-5 w-6" /></div></div><div className="min-w-0 flex-1"><div className="flex h-[21px] items-center"><Skeleton className="h-3.5 w-24 max-w-full" /></div><div className="mt-0.5 flex h-[18px] items-center"><Skeleton className="h-2.5 w-full max-w-36" /></div></div><Skeleton className="h-11 w-[116px] shrink-0 rounded-full" /></Panel>)}</section></div>
-      <section className="min-w-0 space-y-2"><div className="flex h-11 items-center"><Label /></div>{[0, 1].map(i => <Panel key={i} className="flex items-start gap-3 p-4"><Skeleton className="mt-0.5 h-[19px] w-[19px] shrink-0 rounded" /><div className="min-w-0 flex-1"><div className="flex h-[22.5px] items-center"><Skeleton className="h-3.5 w-32 max-w-full" /></div><div className="mt-1 flex h-[18px] items-center"><Skeleton className="h-2.5 w-24" /></div></div></Panel>)}</section>
-      <section className="min-w-0 space-y-2"><Label /><Card lines={2} /></section>
+      <HomeNotesBlock />
+      <HomeFeedBlock />
     </div>
   </LoadingRegion>;
 }

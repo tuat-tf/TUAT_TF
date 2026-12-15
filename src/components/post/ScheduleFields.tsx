@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { VenueRow } from "@/types";
 
-// 予定の「集合時間」「場所」欄。1か月まとめて入力（MonthlyPlanningEditorV2）と
+// 予定の「集合時間」「場所」欄。1か月まとめて入力（MonthlyPlanningEditor）と
 // 1件ずつの入力（ScheduleForm）で同じ部品・同じ選び方にそろえる。
 
 const TIME_PRESETS = ["09:00", "17:00"];

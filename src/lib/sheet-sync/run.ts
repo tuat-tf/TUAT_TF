@@ -1,6 +1,6 @@
 import { OCTOBER_SHEET_ID, OCTOBER_START, legacySyncOpen, parseSheetTransition, periodContains } from "@/lib/sheet-period";
 
-// 毎時同期の本体。上のモジュールを順に呼ぶ進行役。
+// 毎日の取り込み（定期処理が呼ぶ）と手動実行の本体。上のモジュールを順に呼ぶ進行役。
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RecordFieldDef } from "@/types";

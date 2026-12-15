@@ -9,7 +9,7 @@ type ButtonProps = { children: ReactNode; disabled?: boolean; onClick?: () => vo
 type Draft = { dirty: boolean; busy: boolean; intent?: string; onSave: () => void | Promise<void> };
 const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[] }));
 const mocks = vi.hoisted(() => ({
-  refresh: vi.fn(), toast: vi.fn(), done: vi.fn(), from: vi.fn(), updates: vi.fn(), insert: vi.fn(), remove: vi.fn(), select: vi.fn(), count: vi.fn(), upsert: vi.fn(), eq: vi.fn(), is: vi.fn(),
+  refresh: vi.fn(), rpc: vi.fn(), toast: vi.fn(), done: vi.fn(), from: vi.fn(), updates: vi.fn(), insert: vi.fn(), remove: vi.fn(), select: vi.fn(), count: vi.fn(), upsert: vi.fn(), eq: vi.fn(), is: vi.fn(),
   buttons: new Map<string, ButtonProps>(), actions: new Map<string, { onDelete: () => Promise<boolean>; onEdit: () => void }>(),
   input: {} as { value: string; onChange: (e: { target: { value: string } }) => void },
   inputs: new Map<string, { value: string; onChange: (e: { target: { value: string } }) => void }>(),
@@ -33,7 +33,7 @@ vi.mock("react", async original => ({ ...await original<typeof import("react")>(
 } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ showToast: mocks.toast }) }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ from: mocks.from }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ from: mocks.from, rpc: mocks.rpc }) }));
 vi.mock("@/components/ui/action-menu", () => ({ ActionMenu: (props: { triggerLabel: string; onDelete: () => Promise<boolean>; onEdit: () => void }) => { mocks.actions.set(props.triggerLabel, props); return null; } }));
 vi.mock("@/components/ui/reorder-list", () => ({ ReorderList: (props: { items: CompetitionEvent[]; renderItem: (item: CompetitionEvent) => ReactNode; onReorder: (items: CompetitionEvent[]) => void }) => { mocks.reorder = props; return createElement("div", {}, props.items.map(props.renderItem)); } }));
 vi.mock("@/components/ui/form-modal", () => ({ FormModal: (props: NonNullable<typeof mocks.modal>) => { mocks.modal = props; return createElement("div", {}, props.children); }, FormModalFooter: ({ children }: { children: ReactNode }) => createElement("footer", {}, children), useFormDraft: (draft: Draft) => { mocks.draft = draft; }, FormDraftGuard: (draft: Draft) => { mocks.draft = draft; return null; } }));
@@ -80,6 +80,7 @@ beforeEach(() => {
   const query = { delete: mocks.remove, update: mocks.updates, insert: mocks.insert, upsert: mocks.upsert, eq: mocks.eq, is: mocks.is, select: (columns: string, options?: { head: boolean }) => options?.head ? { eq: mocks.count } : mocks.select(columns) };
   query.eq.mockReturnValue(query); mocks.remove.mockReturnValue(query); mocks.updates.mockReturnValue(query);
   query.is.mockReturnValue(query);
+  Object.assign(query, { match: () => query });
   mocks.insert.mockReturnValue(query);
   mocks.from.mockReturnValue(query); mocks.upsert.mockResolvedValue({ error: null }); mocks.count.mockResolvedValue({ count: 2, error: null }); response([]);
 });
@@ -99,45 +100,46 @@ it("does not resend a deletion after a transport exception", async () => {
   mocks.select.mockRejectedValue(new Error("synthetic transport")); render("venue");
   expect(await mocks.actions.get("合成会場のメニュー")!.onDelete()).toBe(false); expect(mocks.remove).toHaveBeenCalledOnce();
 });
-it("reorders only sort values and treats a missing target as incomplete", async () => {
-  response([]); render(); mocks.reorder!.onReorder([...events].reverse()); for (let i = 0; i < 12; i++) await Promise.resolve();
-  expect(mocks.updates.mock.calls.map(call => call[0])).toEqual([{ sort_order: 10 }, { sort_order: 20 }]);
-  expect(render()).toContain("並び順をすべて保存できたか確認できませんでした"); expect(mocks.refresh).toHaveBeenCalledOnce();
-});
-it("keeps a partially saved order from being sent again until the screen is reopened", async () => {
-  mocks.select.mockResolvedValueOnce({ data: [{ name: "走幅跳" }], error: null }).mockRejectedValueOnce(new Error("synthetic transport"));
-  render(); mocks.reorder!.onReorder([...events].reverse()); for (let i = 0; i < 12; i++) await Promise.resolve(); render();
-  mocks.reorder!.onReorder(events); for (let i = 0; i < 12; i++) await Promise.resolve();
-  expect(mocks.updates).toHaveBeenCalledTimes(2); expect(mocks.buttons.get("画面を再読み込み")).toBeDefined();
-});
-it("accepts an order only after all target rows are confirmed", async () => {
-  mocks.select.mockResolvedValueOnce({ data: [{ name: "走幅跳" }], error: null }).mockResolvedValueOnce({ data: [{ name: "100m" }], error: null });
-  render(); mocks.reorder!.onReorder([...events].reverse()); for (let i = 0; i < 12; i++) await Promise.resolve();
+const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+async function merge() { render(); await click("既存の種目にまとめる"); render(); selectTarget("100m"); render(); await click("この種目にまとめる"); }
+it("saves the whole order in one database call and refreshes only after it is confirmed", async () => {
+  mocks.rpc.mockResolvedValue({ data: 2, error: null });
+  render(); mocks.reorder!.onReorder([...events].reverse()); await settle();
+  expect(mocks.rpc).toHaveBeenCalledWith("reorder_competition_events", { names_in: ["走幅跳", "100m"] });
+  expect(mocks.updates).not.toHaveBeenCalled();
   expect(render()).not.toContain("画面を再読み込み"); expect(mocks.refresh).toHaveBeenCalledOnce();
 });
-it.each([0, 1])("does not report merge success or hide the source for %i returned rows", async returned => {
-  mocks.select.mockResolvedValue({ data: Array.from({ length: returned }, (_, id) => ({ id })), error: null });
-  render(); await click("既存の種目にまとめる"); render(); selectTarget("100m"); render(); await click("この種目にまとめる");
+it("restores the previous order and asks to reload when another manager changed the events", async () => {
+  mocks.rpc.mockResolvedValue({ data: null, error: { code: "40001" } });
+  render(); mocks.reorder!.onReorder([...events].reverse()); await settle();
+  const html = render();
+  expect(html.indexOf("100m")).toBeLessThan(html.indexOf("走幅跳"));
+  expect(html).toContain("ほかの人が種目を変更しました"); expect(mocks.buttons.get("画面を再読み込み")).toBeDefined();
+});
+it("does not resend an order whose result is unknown", async () => {
+  mocks.rpc.mockRejectedValue(new Error("synthetic transport"));
+  render(); mocks.reorder!.onReorder([...events].reverse()); await settle(); render();
+  mocks.reorder!.onReorder(events); await settle();
+  expect(mocks.rpc).toHaveBeenCalledOnce(); expect(render()).toContain("並び順を保存できたか確認できませんでした");
+});
+it("keeps the source and allows another try when the merge was rejected", async () => {
+  mocks.rpc.mockResolvedValue({ data: null, error: { code: "42501" } });
+  await merge();
   expect(render()).toContain("合成種目"); expect(mocks.toast.mock.calls.some(call => call[1] === "success")).toBe(false);
-  await click("この種目にまとめる"); expect(mocks.updates).toHaveBeenCalledOnce();
+  expect(mocks.buttons.get("この種目にまとめる")!.disabled).toBe(false);
 });
 it("does not resend an unknown merge result and retains the source for review", async () => {
-  mocks.select.mockRejectedValue(new Error("synthetic transport")); render(); await click("既存の種目にまとめる"); render(); selectTarget("100m"); render(); await click("この種目にまとめる");
+  mocks.rpc.mockRejectedValue(new Error("synthetic transport")); await merge();
   expect(render()).toContain("種目名を変更できたか確認できませんでした"); await click("この種目にまとめる");
-  expect(mocks.updates).toHaveBeenCalledOnce(); expect(mocks.buttons.get("画面を再読み込み")).toBeDefined();
+  expect(mocks.rpc).toHaveBeenCalledOnce(); expect(mocks.buttons.get("画面を再読み込み")).toBeDefined();
 });
-it("keeps a merge editable when the record count could not be read", async () => {
-  mocks.count.mockResolvedValue({ count: null, error: { code: "42501" } }); render(); await click("既存の種目にまとめる"); render(); selectTarget("100m"); render(); await click("この種目にまとめる");
-  expect(render()).toContain("記録の件数を確認できませんでした"); expect(mocks.updates).not.toHaveBeenCalled();
-  expect(mocks.buttons.get("この種目にまとめる")!.disabled).toBe(false); expect(mocks.draft).toMatchObject({ dirty: true, busy: false });
-});
-it("stops a merge before writing when the displayed count has changed", async () => {
-  mocks.count.mockResolvedValue({ count: 3, error: null }); render(); await click("既存の種目にまとめる"); render(); selectTarget("100m"); render(); await click("この種目にまとめる");
-  expect(mocks.updates).not.toHaveBeenCalled(); expect(render()).toContain("合成種目");
+it("stops without changes when the record count changed in the meantime", async () => {
+  mocks.rpc.mockResolvedValue({ data: [{ updated: 0, current_count: 3 }], error: null }); await merge();
+  const html = render(); expect(html).toContain("合成種目"); expect(html).toContain("現在3件");
 });
 it("reports merge success only for the expected number of records", async () => {
-  mocks.select.mockResolvedValue({ data: [{ id: 1 }, { id: 2 }], error: null });
-  render(); await click("既存の種目にまとめる"); render(); selectTarget("100m"); render(); await click("この種目にまとめる");
+  mocks.rpc.mockResolvedValue({ data: [{ updated: 2, current_count: 2 }], error: null }); await merge();
+  expect(mocks.rpc).toHaveBeenCalledWith("merge_competition_event_name", { from_in: "合成種目", to_in: "100m", expected_in: 2 });
   expect(render()).not.toContain("合成種目"); expect(mocks.toast).toHaveBeenCalledWith("2件の記録を「100m」に統一しました", "success");
 });
 it("registers event edits with the shared draft guard and keeps input after save failure", async () => {

@@ -8,10 +8,13 @@ import type { AppRole, RoleCategory, AuthorMini } from "@/types";
 /** プロフィール単体取得（他部員ページ用。ロール込み） */
 export async function getProfileById(id: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("profiles").select("*").eq("id", id).maybeSingle();
+  // ロールはIDだけで引けるので、プロフィールと同時に投げる（直列だとDBへの往復が1回増える）。
+  const [{ data, error }, rolesMap] = await Promise.all([
+    supabase.from("profiles").select("*").eq("id", id).maybeSingle(),
+    fetchRolesByProfileIds(supabase, [id], { useCachedCatalog: true }),
+  ]);
   if (error) throw new Error(`Failed to load profile: ${error.message}`);
   if (!data) return null;
-  const rolesMap = await fetchRolesByProfileIds(supabase, [id], { useCachedCatalog: true });
   return normalizeProfileRow(data, rolesMap.get(id) ?? []);
 }
 

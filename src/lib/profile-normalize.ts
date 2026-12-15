@@ -59,12 +59,17 @@ export function blockViewDefault(value: string | null | undefined): BlockViewDef
   return value === "middle_long" || value === "short" ? value : "all";
 }
 
+/** DBの text[] から、知っているブロックだけを残す。 */
+export function blocksFromRow(values: readonly string[] | null | undefined): Block[] {
+  return (values ?? []).filter((block): block is Block => BLOCK_VALUES.has(block as Block));
+}
+
 export function normalizeAuthorRow(row: AuthorRow): AuthorMini {
   return {
     id: row.id,
     display_name: row.display_name,
     avatar_url: row.avatar_url,
-    blocks: row.blocks.filter((block): block is Block => BLOCK_VALUES.has(block as Block)),
+    blocks: blocksFromRow(row.blocks),
     grade: row.grade,
     record_source: profileRecordSource(row.record_source ?? "app"),
     record_fields: recordFieldsFromJson(row.record_fields ?? null),

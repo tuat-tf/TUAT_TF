@@ -3,7 +3,7 @@ export function monthlyPlanningDraftKey(userId: string, month: string, scope: st
   return `track-app:monthly-planner:v2:${userId}:${month}:${scope}:${[...new Set(targetIds)].sort().join(",") || "block"}`;
 }
 
-/** Do not persist saved list snapshots; restoring them could undo another person's changes. */
+/** Do not persist saved list snapshots; restoring them could undo another person's changes. Unknown results are kept, marked, and never resent automatically. */
 export function pendingPlanningDrafts<T>(drafts: Record<string, T>, states: Record<string, string>, kind: "schedule" | "menu"): Record<string, T> {
-  return Object.fromEntries(Object.entries(drafts).filter(([date]) => ["dirty", "error"].includes(states[`${kind}:${date}`])));
+  return Object.fromEntries(Object.entries(drafts).filter(([date]) => ["dirty", "error", "unknown"].includes(states[`${kind}:${date}`])));
 }

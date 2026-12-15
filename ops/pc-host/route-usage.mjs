@@ -5,6 +5,8 @@ import { resolve } from 'node:path';
 // Measurement only: failures here never affect a request. CPU is the service cgroup's
 // usage; at every request start and end the growth since the last event is split evenly
 // among the requests then in flight. CPU while nothing is in flight is not attributed.
+// A request counts as CPU-measured (cpuN) only if every read during it succeeded;
+// cpuUs sums the measured requests only, so unmeasured ones are never recorded as 0 CPU.
 const MAX_ROUTES = 400;
 const ID = /^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9A-Za-z_-]{20,}|.*[@%].*)$/i;
 
@@ -39,13 +41,17 @@ export function createRouteUsage({ directory, readCpu = cgroupCpuReader(), now =
   let lastCpu = null, cpuKnown = true;
   const share = () => {
     const cpu = readCpu();
-    if (cpu === null) { cpuKnown = false; lastCpu = null; return; }
-    if (lastCpu !== null && cpu >= lastCpu && active.size) for (const entry of active) entry.cpuUs += (cpu - lastCpu) / active.size;
+    const lost = cpu === null || lastCpu === null || cpu < lastCpu;
+    if (cpu === null) cpuKnown = false;
+    for (const entry of active) {
+      if (lost) entry.measured = false;
+      else entry.cpuUs += (cpu - lastCpu) / active.size;
+    }
     lastCpu = cpu;
   };
   const begin = (req) => {
     share();
-    const entry = { key: routeKey(req.method, req.url, req.headers), at: now(), cpuUs: 0 };
+    const entry = { key: routeKey(req.method, req.url, req.headers), at: now(), cpuUs: 0, measured: lastCpu !== null };
     active.add(entry);
     return entry;
   };
@@ -54,13 +60,14 @@ export function createRouteUsage({ directory, readCpu = cgroupCpuReader(), now =
     share();
     active.delete(entry);
     const key = entry.key in routes || Object.keys(routes).length < MAX_ROUTES ? entry.key : 'other';
-    const r = routes[key] ??= { n: 0, wallMs: 0, bytes: 0, err: 0, cpuUs: 0 };
-    r.n += 1; r.wallMs += now() - entry.at; r.bytes += bytes; r.cpuUs += Math.round(entry.cpuUs); if (status >= 500) r.err += 1;
+    const r = routes[key] ??= { n: 0, wallMs: 0, bytes: 0, err: 0, cpuN: 0, cpuUs: 0 };
+    r.n += 1; r.wallMs += now() - entry.at; r.bytes += bytes; if (status >= 500) r.err += 1;
+    if (entry.measured) { r.cpuN += 1; r.cpuUs += Math.round(entry.cpuUs); }
   };
   const flush = () => {
     try {
       const temporary = `${file}.tmp`;
-      writeFileSync(temporary, JSON.stringify({ version: 2, startedAt, updatedAt: new Date(now()).toISOString(), cpuKnown, routes }), { mode: 0o600 });
+      writeFileSync(temporary, JSON.stringify({ version: 3, startedAt, updatedAt: new Date(now()).toISOString(), cpuKnown, routes }), { mode: 0o600 });
       renameSync(temporary, file);
     } catch { /* measurement only */ }
   };

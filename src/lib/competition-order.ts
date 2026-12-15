@@ -2,25 +2,23 @@ import type { createClient } from "@/lib/supabase/client";
 
 type BrowserClient = ReturnType<typeof createClient>;
 
-/** Change only the order; stale list rows must never replace another editor's fields. */
+/**
+ * 並び順だけを変える（一覧の古い行で、ほかの人が直した項目を上書きしない）。
+ * DB側の関数が1つのトランザクションで全件を振り直すので、一部だけ変わったまま残ることはない。
+ * 結果を確かめられなかったときも false（呼び出し側は一覧を読み直す。自動で送り直さない）。
+ */
 export async function saveCompetitionOrder(
   client: BrowserClient,
   table: "competitions" | "competition_events",
   keys: string[],
 ): Promise<boolean> {
-  if (new Set(keys).size !== keys.length || keys.some((key) => !key)) return false;
-  const results = await Promise.all(keys.map(async (key, index) => {
-    try {
-      const patch = { sort_order: (index + 1) * 10 };
-      const { data, error } = table === "competitions"
-        ? await client.from("competitions").update(patch).eq("id", key).select("id").single()
-        : await client.from("competition_events").update(patch).eq("name", key).select("name").single();
-      return !error && !!data;
-    } catch {
-      return false;
-    }
-  }));
-  // Some rows may have been saved. The caller refreshes the list on failure;
-  // replaying stale rows as a rollback could destroy a concurrent edit.
-  return results.every(Boolean);
+  if (keys.length === 0 || new Set(keys).size !== keys.length || keys.some((key) => !key)) return false;
+  try {
+    const { data, error } = table === "competitions"
+      ? await client.rpc("reorder_competitions", { ids_in: keys })
+      : await client.rpc("reorder_competition_events", { names_in: keys });
+    return !error && data === keys.length;
+  } catch {
+    return false;
+  }
 }

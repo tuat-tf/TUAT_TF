@@ -7,6 +7,7 @@ import type {
   NoteWithRelations,
   NotificationReferenceType,
   NotificationType,
+  PbRecord,
   ThreadPostWithAuthor,
   ThreadWithAuthor,
 } from "@/types";
@@ -16,6 +17,19 @@ import { normalizeAuthorRow } from "@/lib/profile-normalize";
 type Tables = Database["public"]["Tables"];
 type Row<T extends keyof Tables> = Tables[T]["Row"];
 type AuthorInput = Parameters<typeof normalizeAuthorRow>[0];
+
+const oneOf = <T extends string>(values: readonly T[], value: string, fallback: T): T =>
+  (values as readonly string[]).includes(value) ? (value as T) : fallback;
+
+/** 結果の行の text 列を型の値にそろえる（DBのCHECK制約と同じ値。外れた値は既定に寄せる）。 */
+export function normalizePbRecordRow<R extends Pick<Row<"pb_records">, "date_precision" | "stage" | "result_status">>(row: R) {
+  return {
+    ...row,
+    date_precision: oneOf<PbRecord["date_precision"]>(["day", "month", "year"], row.date_precision, "day"),
+    stage: oneOf<PbRecord["stage"]>(["university", "pre_university"], row.stage, "university"),
+    result_status: oneOf<PbRecord["result_status"]>(["ok", "DNS", "DNF", "DQ", "NM"], row.result_status, "ok"),
+  };
+}
 
 type NoteQueryRow = Row<"notes"> & {
   author: AuthorInput;

@@ -3,14 +3,13 @@ import { getCurrentProfile } from "@/lib/supabase/auth";
 import { getNotices, getPersonalNotifications } from "@/lib/queries";
 import { permissionsOf } from "@/lib/permissions";
 import { NoticesClient } from "./NoticesClient";
-import type { NoticeWithReactions } from "@/types";
 
 export default async function NoticesPage() {
   const profile = await getCurrentProfile();
   const permissions = permissionsOf(profile.roles);
   const canCreateNotice = permissions.createNotice;
   
-  const [notices, notifications] = await Promise.all([
+  const [noticePage, notifications] = await Promise.all([
     getNotices(profile.id),
     getPersonalNotifications(profile.id),
   ]);
@@ -20,7 +19,7 @@ export default async function NoticesPage() {
       <SubHeader title="お知らせ" backHref="/home" />
       <NoticesClient
         profile={{ id: profile.id, roles: profile.roles }}
-        notices={notices as NoticeWithReactions[]}
+        initialPage={noticePage}
         notifications={notifications}
         canCreateNotice={canCreateNotice}
       />

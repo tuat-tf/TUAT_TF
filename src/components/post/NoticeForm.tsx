@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LoaderCircle } from "lucide-react";
-import { getCurrentUserId } from "@/lib/supabase/client-auth";
+import { getVerifiedUserId } from "@/lib/supabase/client-auth";
 import { createClient } from "@/lib/supabase/client";
 import { safeUpdate, safeUpdateMessage } from "@/lib/safe-update";
 import { FormModalFooter, useFormDraft } from "@/components/ui/form-modal";
@@ -124,7 +124,7 @@ export function NoticeForm({
         return;
       }
 
-      const userId = await getCurrentUserId(supabase);
+      const userId = await getVerifiedUserId(supabase);
       if (!userId) {
         setError("保存できませんでした。画面を開き直してから、もう一度お試しください");
         return;

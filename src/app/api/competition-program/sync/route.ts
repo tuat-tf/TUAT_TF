@@ -7,7 +7,7 @@ import { permissionsOf } from "@/lib/permissions";
 import { timingSafeEqualString } from "@/lib/timing-safe";
 import { decodeShiftJisHtml, parseCompetitionProgram, reconcileProgramEntries, validateProgramImport, fromStoredProgramRow, type ParsedProgramRow } from "@/lib/competition-program";
 import { isNansProgramPage, nansRounds, nansRoundUrl, parseNansProgram } from "@/lib/competition-program-nans";
-import type { CompetitionProgramEntryRow } from "@/types";
+import { toProgramEntryRow } from "@/lib/competition-program-query";
 import type { Json } from "@/types/database";
 import { isCompetitionArchived } from "@/lib/competition-lifecycle";
 
@@ -121,12 +121,12 @@ export async function POST(request: Request) {
         parsed = parseCompetitionProgram(html, new Date(competition.starts_on).getFullYear());
         validateProgramImport(html, parsed, previous?.length ?? 0);
       }
-      const rows = reconcileProgramEntries(parsed, ((previous ?? []) as unknown as CompetitionProgramEntryRow[]).map(fromStoredProgramRow));
+      const rows = reconcileProgramEntries(parsed, (previous ?? []).map(toProgramEntryRow).map(fromStoredProgramRow));
       const stored = rows.map(row => ({ event_date: row.eventDate, block: row.block, sort_order: row.sortOrder,
         time_label: row.timeLabel, round_key: row.roundKey, event_label: row.eventLabel, status: row.status,
         tuat_entries: row.tuatEntries }));
       if (!body?.dryRun) {
-        const { error: writeError } = await admin.rpc("replace_competition_program", { target_competition_id: competition.id, program_rows: stored as unknown as Json });
+        const { error: writeError } = await admin.rpc("replace_competition_program", { target_competition_id: competition.id, program_rows: stored as unknown as Json /* ProgramAthlete はJSONに直せる値だけを持つが、型の上では Json と互換にならない */ });
         if (writeError) throw writeError;
       }
 

@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { RecordCard } from "@/components/cards/RecordCard";
 import { TweetCard } from "@/components/cards/TweetCard";
 import { PostDetailSkeleton } from "@/components/ui/page-skeletons";
-import { getCurrentProfile } from "@/lib/supabase/auth";
+import { getCurrentProfile, getCurrentUserId } from "@/lib/supabase/auth";
 import { getFeedItemById } from "@/lib/queries";
 import { permissionsOf } from "@/lib/permissions";
 import { RECORD_SOURCE_COOKIE, showRecordSourceFor } from "@/lib/record-source-display";
@@ -46,12 +46,14 @@ function PostMissing() {
 }
 
 async function PostContent({ params }: { params: Promise<{ kind: string; id: string }> }) {
-  const profile = await getCurrentProfile();
   const { kind, id } = await params;
   if ((kind !== "record" && kind !== "tweet") || !UUID_RE.test(id)) return <PostMissing />;
 
-  const [item, cookieStore] = await Promise.all([
-    getFeedItemById(kind, id, profile.id),
+  // 投稿は自分のIDだけで引けるので、プロフィールと同時に投げる。
+  const userId = await getCurrentUserId();
+  const [profile, item, cookieStore] = await Promise.all([
+    getCurrentProfile(),
+    getFeedItemById(kind, id, userId),
     cookies(),
   ]);
   if (!item) return <PostMissing />;

@@ -5,10 +5,11 @@ import { hydrateRecordFieldGroups } from "@/lib/record-field-groups";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 import type { PracticeRecord } from "@/types";
 import { createClient } from "@/lib/supabase/server";
-import { normalizeAuthorRow } from "@/lib/profile-normalize";
+import { blocksFromRow, normalizeAuthorRow } from "@/lib/profile-normalize";
+import type { Json } from "@/types/database";
 import { recordSummaryText } from "@/lib/post-summary";
 import { displayedDistance } from "@/lib/record-distance";
-import type { Notice, NoticeReaction, NoticeWithReactions, QuotedPost, QuotedPostKind, TweetWithAuthor } from "@/types";
+import type { Notice, NoticeReaction, NoticeWithReactions, QuotedPost, QuotedPostKind, TweetMention, TweetPollVoter, TweetWithAuthor } from "@/types";
 
 export const RECORD_LIST_SELECT = "condition, created_at, custom, dist_actual, dist_high, dist_low, dist_mid, dist_speed, focus_text, from_sheet, id, likes_count, memo, menu_text, pending_sheet_push, record_fields_version, recorded_date, result_text, strength_text, strides, synced_at, updated_at, user_id";
 export const RECORD_LIST_AUTHOR_SELECT = "author:profiles!user_id(id, display_name, avatar_url, blocks, grade, record_source)";
@@ -28,6 +29,53 @@ export const AUTHOR_SELECT = "author:profiles!user_id(id, display_name, avatar_u
 // Tweets never render practice-record fields. Avoid repeating every author's
 // form configuration in each tweet; records still use AUTHOR_SELECT above.
 export const TWEET_AUTHOR_SELECT = "author:profiles!user_id(id, display_name, avatar_url, blocks, grade)";
+// DB関数が返すJSON（投票の選択肢・メンション）を読む。形の違う要素は捨てる。
+type JsonObject = { [key: string]: Json | undefined };
+const isJsonObject = (value: Json | undefined): value is JsonObject =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const jsonText = (value: Json | undefined) => (typeof value === "string" ? value : null);
+const jsonCount = (value: Json | undefined) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+const jsonObjects = (value: Json | undefined) => (Array.isArray(value) ? value.filter(isJsonObject) : []);
+
+function pollVoterFromJson(value: JsonObject): TweetPollVoter | null {
+  const profileId = jsonText(value.profile_id);
+  if (!profileId) return null;
+  const blocks = Array.isArray(value.blocks) ? value.blocks.filter((block): block is string => typeof block === "string") : [];
+  return {
+    profile_id: profileId,
+    display_name: jsonText(value.display_name) ?? "",
+    avatar_url: jsonText(value.avatar_url),
+    blocks: blocksFromRow(blocks),
+    grade: jsonText(value.grade),
+  };
+}
+
+/** get_tweet_feed_extras / get_note_poll_options の options。ownerKey は tweet_id か article_id。 */
+export function pollOptionsFromJson<K extends "tweet_id" | "article_id">(value: Json | undefined, ownerKey: K) {
+  return jsonObjects(value).flatMap((option) => {
+    const id = jsonText(option.id);
+    const owner = jsonText(option[ownerKey]);
+    if (!id || !owner) return [];
+    return [{
+      id,
+      [ownerKey]: owner,
+      text: jsonText(option.text) ?? "",
+      created_by: jsonText(option.created_by) ?? "",
+      sort_order: jsonCount(option.sort_order),
+      vote_count: jsonCount(option.vote_count),
+      voted_by_me: option.voted_by_me === true,
+      voters: jsonObjects(option.voters).map(pollVoterFromJson).filter((voter): voter is TweetPollVoter => voter !== null),
+    } as { id: string; text: string; created_by: string; sort_order: number; vote_count: number; voted_by_me: boolean; voters: TweetPollVoter[] } & Record<K, string>];
+  });
+}
+
+export function mentionsFromJson(value: Json | undefined): TweetMention[] {
+  return jsonObjects(value).flatMap((mention) => {
+    const profileId = jsonText(mention.profile_id);
+    return profileId ? [{ profile_id: profileId, display_name: jsonText(mention.display_name) ?? "" }] : [];
+  });
+}
+
 export async function attachTweetSocialData(
   supabase: Awaited<ReturnType<typeof createClient>>,
   tweets: TweetWithAuthor[],
@@ -41,12 +89,8 @@ export async function attachTweetSocialData(
 
   return tweets.map((tweet) => {
     const extra = extras.get(tweet.id);
-    const pollOptions = Array.isArray(extra?.options)
-      ? extra.options as unknown as NonNullable<TweetWithAuthor["poll"]>["options"]
-      : [];
-    const mentions = Array.isArray(extra?.mentions)
-      ? extra.mentions as unknown as NonNullable<TweetWithAuthor["mentions"]>
-      : [];
+    const pollOptions = pollOptionsFromJson(extra?.options, "tweet_id");
+    const mentions = mentionsFromJson(extra?.mentions);
     return {
       ...tweet,
       poll: pollOptions.length ? { options: pollOptions } : undefined,

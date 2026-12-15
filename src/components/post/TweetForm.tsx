@@ -4,7 +4,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { ImagePlus, Link2, LoaderCircle, Plus, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { getCurrentUserId } from "@/lib/supabase/client-auth";
+import { getVerifiedUserId } from "@/lib/supabase/client-auth";
 import { createClient } from "@/lib/supabase/client";
 import { atomicSave, atomicSaveMessage } from "@/lib/atomic-save";
 import {
@@ -175,7 +175,7 @@ export const TweetForm = forwardRef<
       const supabase = createClient();
 
       if (!pendingSave.current) {
-        const userId = await getCurrentUserId(supabase);
+        const userId = await getVerifiedUserId(supabase);
         if (!userId) {
           setError("ログイン情報を確認できませんでした");
           setSaving(false);

@@ -9,14 +9,18 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Card } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
-import { markNotificationAsRead, markAllNotificationsAsRead, deleteNotification } from "./actions";
+import { NOTIFICATIONS_READ_EVENT } from "@/components/layout/NotificationBell";
+import { markNotificationAsRead, markNotificationsReadThrough, deleteNotification } from "./actions";
 import type { AppNotificationWithActor } from "@/types";
 
 export function NotificationsList({
   initialNotifications,
+  readThrough,
   onOpenNotice,
 }: {
   initialNotifications: AppNotificationWithActor[];
+  /** 画面を開いたときにDBで既読にできた範囲（その作成日時まで）。範囲内の通知はタップで改めて送らない。 */
+  readThrough: string | null;
   /** お知らせ通知をタップしたとき、同じ画面の「お知らせ」タブで該当を開く */
   onOpenNotice?: (noticeId: string) => void;
 }) {
@@ -64,13 +68,19 @@ export function NotificationsList({
     }
   };
 
-  const handleTap = async (n: AppNotificationWithActor) => {
+  const setRead = (ids: Set<string>, isRead: boolean) =>
+    setNotifications((prev) => prev.map((it) => (ids.has(it.id) ? { ...it, is_read: isRead } : it)));
+
+  const handleTap = (n: AppNotificationWithActor) => {
     if (!n.is_read) {
-      setNotifications((prev) =>
-        prev.map((it) => (it.id === n.id ? { ...it, is_read: true } : it))
-      );
-      markNotificationAsRead(n.id).catch(() => {});
-      router.refresh();
+      setRead(new Set([n.id]), true);
+      // 開いたときの一括既読で済んでいる通知は、改めて送らない。
+      if (!readThrough || n.created_at > readThrough) {
+        void markNotificationAsRead(n.id).then(
+          (result) => { if (result.ok) window.dispatchEvent(new Event(NOTIFICATIONS_READ_EVENT)); else setRead(new Set([n.id]), false); },
+          () => setRead(new Set([n.id]), false),
+        );
+      }
     }
     // お知らせ通知は同じ画面の「お知らせ」タブで開く（ページ遷移しない）
     if (n.reference_type === "notice" && n.reference_id && onOpenNotice) {
@@ -84,25 +94,28 @@ export function NotificationsList({
   };
 
   const handleDelete = async (id: string) => {
-    try {
-      await deleteNotification(id);
-      setNotifications((prev) => prev.filter((it) => it.id !== id));
-      showToast("通知を削除しました");
-    } catch {
-      showToast("通知を削除できませんでした");
+    const result = await deleteNotification(id).catch(() => ({ ok: false as const }));
+    if (!result.ok) {
+      showToast("通知を削除できませんでした。もう一度お試しください");
       return false;
     }
+    setNotifications((prev) => prev.filter((it) => it.id !== id));
+    showToast(result.notFound ? "この通知は既に削除されていました" : "通知を削除しました");
   };
 
   const handleMarkAllRead = async () => {
-    try {
-      setNotifications((prev) => prev.map((it) => ({ ...it, is_read: true })));
-      await markAllNotificationsAsRead();
-      router.refresh();
-      showToast("すべて既読にしました");
-    } catch {
-      showToast("すべて既読にできませんでした");
+    const newest = notifications[0]?.created_at;
+    const unread = new Set(notifications.filter((it) => !it.is_read).map((it) => it.id));
+    if (!newest || unread.size === 0) return;
+    setRead(unread, true);
+    const result = await markNotificationsReadThrough(newest).catch(() => ({ ok: false as const }));
+    if (!result.ok) {
+      setRead(unread, false);
+      showToast("既読にできませんでした。もう一度お試しください");
+      return;
     }
+    window.dispatchEvent(new Event(NOTIFICATIONS_READ_EVENT));
+    showToast("すべて既読にしました");
   };
 
   if (notifications.length === 0) {
@@ -137,7 +150,7 @@ export function NotificationsList({
           {/* Unread indicator */}
           <div className="w-2 flex justify-center shrink-0">
             {!n.is_read && (
-              <div className="w-2 h-2 rounded-full bg-accent" />
+              <div className="w-2 h-2 rounded-full bg-accent"><span className="sr-only">未読</span></div>
             )}
           </div>
 

@@ -22,7 +22,7 @@ import {
 import { FormModal, type useFormDraft } from "@/components/ui/form-modal";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { UnsavedChangesDialog } from "@/components/ui/unsaved-changes-dialog";
-import type { MonthlyPlanningEditorHandle } from "@/components/features/MonthlyPlanningEditorV2";
+import type { MonthlyPlanningEditorHandle } from "@/components/features/MonthlyPlanningEditor";
 import type { RecordFormHandle } from "@/components/post/RecordForm";
 import { useCompetitionCatalog } from "@/components/post/use-competition-catalog";
 import type { TweetFormHandle } from "@/components/post/TweetForm";
@@ -34,9 +34,9 @@ import type { AuthorMini, RecordFieldDef, ScheduleType } from "@/types";
 // Keep forms out of navigation's initial bundle. Warm only on a user's intent,
 // so choosing a menu item does not start a second, serial loading delay.
 
-const MonthlyPlanningEditorV2 = withIntentPreload(
-  dynamic(() => import("@/components/features/MonthlyPlanningEditorV2").then(m => m.MonthlyPlanningEditorV2), { loading: FormSkeleton }),
-  () => import("@/components/features/MonthlyPlanningEditorV2").then(m => m.MonthlyPlanningEditorV2),
+const MonthlyPlanningEditor = withIntentPreload(
+  dynamic(() => import("@/components/features/MonthlyPlanningEditor").then(m => m.MonthlyPlanningEditor), { loading: FormSkeleton }),
+  () => import("@/components/features/MonthlyPlanningEditor").then(m => m.MonthlyPlanningEditor),
 );
 const NoteArticleEditor = withIntentPreload(
   dynamic(() => import("@/components/features/NoteArticleEditor").then(m => m.NoteArticleEditor), { loading: FormSkeleton }),
@@ -75,7 +75,7 @@ const formPreloads = {
   record: RecordForm.preload,
   tweet: TweetForm.preload,
   result: ResultForm.preload,
-  planning: MonthlyPlanningEditorV2.preload,
+  planning: MonthlyPlanningEditor.preload,
   notice: NoticeForm.preload,
   article: NoteArticleEditor.preload,
   folder: NoteComposer.preload,
@@ -390,7 +390,7 @@ function ContextualFAB({
           />
           </fieldset>
           {scheduleType === "practice" ? (
-            <MonthlyPlanningEditorV2 ref={planningRef} canSchedule={can.createSchedule} canMenu={can.createMenu} onDirtyChange={setPlanningDirty} onDraftChange={onPlanningDraftChange} onSaved={handlePlanningSaved} onClose={closeDirectForm} />
+            <MonthlyPlanningEditor ref={planningRef} canSchedule={can.createSchedule} canMenu={can.createMenu} onDirtyChange={setPlanningDirty} onDraftChange={onPlanningDraftChange} onSaved={handlePlanningSaved} onClose={closeDirectForm} />
           ) : (
             <ScheduleForm
               key={scheduleType}

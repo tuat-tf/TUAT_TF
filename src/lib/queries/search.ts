@@ -2,13 +2,14 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { normalizeRecordWithAuthor, normalizeTweetWithAuthor } from "@/lib/profile-normalize";
-import { RECORD_HASHTAG_COLUMNS, rankHashtags, type HashtagUse, type RankedHashtag } from "@/lib/hashtags";
+import type { RankedHashtag } from "@/lib/hashtags";
 import type { FeedItem } from "@/types";
 import { RECORD_LIST_SELECT, RECORD_LIST_AUTHOR_SELECT, TWEET_AUTHOR_SELECT } from "./internal";
 import { hydrateFeedRows } from "./feed";
 
 export type SearchCursor = { createdAt: string; id: string } | null;
 export const SEARCH_PAGE = 30;
+const HASHTAG_SUGGESTION_LIMIT = 50;
 
 /**
  * 本文・投稿者名・返信から投稿を探す（search_feed）。見つかった投稿はタイムラインと同じ形で返す。
@@ -43,40 +44,18 @@ export async function searchFeed(query: string, cursor: SearchCursor = null): Pr
   return { items, next: hits.length === SEARCH_PAGE ? { createdAt: last.created_at, id: last.id } : null };
 }
 
-/** 直近1週間のつぶやき・返信・練習記録に書かれた #タグ を、よく・最近使われた順に返す。 */
+/**
+ * 直近1週間のつぶやき・返信・練習記録に書かれた #タグ を、よく・最近使われた順に返す。
+ * 数えるのはDB関数 recent_hashtags（タイムライン・検索に出る投稿だけ、RLSで見える行だけ）。
+ * 本人の判定（自分のタグは少し上げる）はDB側で auth.uid() から行う。引数は呼び出し側の互換のため。
+ */
 export async function getRecentHashtags(currentUserId: string): Promise<RankedHashtag[]> {
+  void currentUserId;
   const supabase = await createClient();
-  const now = new Date();
-  const since = new Date(now.getTime() - 7 * 86_400_000).toISOString();
-  const [tweets, comments, records] = await Promise.all([
-    supabase.from("tweets").select("content, user_id, created_at")
-      .gte("created_at", since)
-      .or("content.like.*#*,content.like.*＃*")
-      .or(`expires_at.is.null,expires_at.gt.${now.toISOString()}`)
-      .order("created_at", { ascending: false })
-      .limit(500),
-    supabase.from("comments").select("content, user_id, created_at")
-      .gte("created_at", since)
-      .or("content.like.*#*,content.like.*＃*")
-      .order("created_at", { ascending: false })
-      .limit(500),
-    supabase.from("practice_records").select("memo, menu_text, focus_text, result_text, strength_text, user_id, created_at")
-      .gte("created_at", since)
-      .or(RECORD_HASHTAG_COLUMNS.flatMap((column) => [`${column}.like.*#*`, `${column}.like.*＃*`]).join(","))
-      .order("created_at", { ascending: false })
-      .limit(500),
-  ]);
-  if (tweets.error) throw new Error(`Failed to load hashtags: ${tweets.error.message}`);
-  if (comments.error) throw new Error(`Failed to load hashtags: ${comments.error.message}`);
-  if (records.error) throw new Error(`Failed to load hashtags: ${records.error.message}`);
-  const uses: HashtagUse[] = [
-    ...[...(tweets.data ?? []), ...(comments.data ?? [])].map((row) => ({
-      text: row.content ?? "", createdAt: row.created_at, mine: row.user_id === currentUserId,
-    })),
-    ...(records.data ?? []).map((row) => ({
-      text: RECORD_HASHTAG_COLUMNS.map((column) => row[column] ?? "").join(" "),
-      createdAt: row.created_at, mine: row.user_id === currentUserId,
-    })),
-  ];
-  return rankHashtags(uses, now.getTime());
+  const { data, error } = await supabase.rpc("recent_hashtags", { p_limit: HASHTAG_SUGGESTION_LIMIT });
+  if (error) throw new Error(`Failed to load hashtags: ${error.message}`);
+  return (data ?? []).flatMap((row) =>
+    typeof row.tag === "string" && row.tag && Number.isFinite(row.score)
+      ? [{ tag: row.tag, count: Number(row.uses) || 0, score: Number(row.score) }]
+      : []);
 }

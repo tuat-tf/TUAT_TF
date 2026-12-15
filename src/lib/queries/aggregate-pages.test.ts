@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ failFrom: -1, ranges: [] as number[] }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from(table: string) {
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc() { return this.from("notices"); }, from(table: string) {
   let from = 0, to = 999;
   const query = new Proxy({}, { get: (_, key) => {
     if (key === "range") return (start: number, end: number) => { from = start; to = end; state.ranges.push(start); return query; };
@@ -10,7 +10,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from(tabl
         : Array.from({ length: 1005 }, (_, index) => table === "notice_reactions"
           ? { notice_id: `notice-${Math.floor(index / 67)}`, user_id: `person-${index % 67}`, reaction: "ack" }
           : { id: `result-${index}`, recorded_on: "2026-10-04", stage: "university", event_name: "旧種目名" });
-      resolve({ data: from === state.failFrom ? null : rows.slice(from, to + 1), error: from === state.failFrom ? { message: "later page unavailable" } : null });
+      resolve({ data: from === state.failFrom ? null : rows.slice(from, to + 1), error: from === state.failFrom ? { message: "later page unavailable" } : null, count: rows.length });
     };
     return () => query;
   } });
@@ -22,7 +22,7 @@ import { getUnregisteredEventNames } from "./competitions";
 
 beforeEach(() => { state.failFrom = -1; state.ranges = []; });
 it("counts every notice acknowledgement and keeps the viewer's state beyond row 1000", async () => {
-  const notices = await getNotices("person-66");
+  const { notices } = await getNotices("person-66");
   expect(notices.every(notice => notice.reaction_counts.ack === 67)).toBe(true);
   expect(notices.at(-1)?.my_reactions).toContain("ack");
 });

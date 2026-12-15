@@ -158,20 +158,40 @@ def route_category(key):
     return '画面（最初の表示）'
 
 
+def measured_cpu(doc, r):
+    """(requests whose CPU was measured, their CPU us) for one route of one saved file.
+
+    version 3 records this per route. version 2 has only a file-wide cpuKnown flag: if a
+    read failed, which requests were measured is unknown, so none count. version 1 measured
+    only requests that ran alone (soloN); fewer than 3 is too few to average.
+    """
+    if 'cpuN' in r:
+        return r['cpuN'], r.get('cpuUs', 0)
+    if 'cpuUs' in r:
+        return (r.get('n', 0), r['cpuUs']) if doc.get('cpuKnown', True) else (0, 0)
+    if r.get('soloN', 0) >= 3:
+        return r['soloN'], r['soloCpuUs']
+    return 0, 0
+
+
 def merge_routes(files):
     routes, first, last = {}, None, None
     for doc in files:
         first = min(first or doc['startedAt'], doc['startedAt'])
         last = max(last or doc['updatedAt'], doc['updatedAt'])
         for key, r in doc['routes'].items():
-            m = routes.setdefault(key, dict.fromkeys(('n', 'wallMs', 'bytes', 'err', 'cpuUs'), 0))
+            m = routes.setdefault(key, dict.fromkeys(('n', 'wallMs', 'bytes', 'err', 'cpuN', 'cpuUs'), 0))
             for field in ('n', 'wallMs', 'bytes', 'err'):
                 m[field] += r.get(field, 0)
-            if 'cpuUs' in r:
-                m['cpuUs'] += r['cpuUs']
-            elif r.get('soloN', 0) >= 3:  # version 1 files measured CPU only for requests that ran alone
-                m['cpuUs'] += r['n'] * r['soloCpuUs'] / r['soloN']
+            cpu_n, cpu_us = measured_cpu(doc, r)
+            m['cpuN'] += cpu_n
+            m['cpuUs'] += cpu_us
     return routes, first, last
+
+
+def estimated_cpu(r):
+    """All requests of a route, at the average of its measured ones; None when none were measured."""
+    return r['cpuUs'] / r['cpuN'] * r['n'] if r['cpuN'] else None
 
 
 def route_report(files, out=sys.stdout):
@@ -180,18 +200,32 @@ def route_report(files, out=sys.stdout):
         print('\n経路ごとの記録はまだありません（アプリの再起動後から5分ごとに保存）。', file=out)
         return
     total_n = sum(r['n'] for r in routes.values())
-    total_cpu = sum(r['cpuUs'] for r in routes.values()) or 1
-    print(f'\n経路ごとの内訳（{first[:16]} 〜 {last[:16]} UTC、{total_n:,} 件。CPUは同時に処理中のリクエストで等分した推定）', file=out)
+    total_measured = sum(r['cpuN'] for r in routes.values())
+    estimates = {key: estimated_cpu(r) for key, r in routes.items()}
+    total_cpu = sum(e for e in estimates.values() if e) or 1
+    print(f'\n経路ごとの内訳（{first[:16]} 〜 {last[:16]} UTC、{total_n:,} 件。'
+          f'CPUを計測できたのは {total_measured:,} 件 = {total_measured/total_n:.1%}）', file=out)
+    print('  推定CPUの限界: 同時に処理中のリクエストで等分した値で、何も処理していない間のCPUは含まない。'
+          '\n  未計測のリクエストは0ではなく、同じ経路の計測済みの平均で補う。計測済みが1件もない経路は推定CPUに入らない。', file=out)
+    unknown_files = sum(1 for doc in files if doc.get('cpuKnown') is False and doc.get('version') == 2)
+    if unknown_files:
+        print(f'  CPUを読めなかった時期のある旧形式の記録 {unknown_files} 個は、どれが計測済みか分からないためCPUを使っていない。', file=out)
     cats = {}
     for key, r in routes.items():
-        c = cats.setdefault(route_category(key), [0, 0.0, 0])
-        c[0] += r['n']; c[1] += r['cpuUs']; c[2] += r['bytes']
-    print('  種類                     件数   割合   推定CPU分  割合   送信MB', file=out)
-    for name, (n, cpu, sent) in sorted(cats.items(), key=lambda kv: -kv[1][1]):
-        print(f'  {name:<20} {n:9,d} {n/total_n:6.1%} {cpu/6e7:10.1f} {cpu/total_cpu:6.1%} {sent/1e6:8.1f}', file=out)
-    print('\n  推定CPUの多い経路                                   件数  CPU/件ms  送信KB/件', file=out)
-    for key, r in sorted((kv for kv in routes.items() if kv[1]['cpuUs'] > 0), key=lambda kv: -kv[1]['cpuUs'])[:15]:
-        print(f'  {key[:50]:<50} {r["n"]:7,d} {r["cpuUs"]/r["n"]/1000:9.1f} {r["bytes"]/r["n"]/1000:10.1f}', file=out)
+        c = cats.setdefault(route_category(key), [0, 0, 0.0, 0])
+        c[0] += r['n']; c[1] += r['cpuN']; c[2] += estimates[key] or 0; c[3] += r['bytes']
+    print('  種類                     件数   割合  CPU計測   推定CPU分  割合   送信MB', file=out)
+    for name, (n, measured, cpu, sent) in sorted(cats.items(), key=lambda kv: -kv[1][2]):
+        cpu_text = f'{cpu/6e7:10.1f} {cpu/total_cpu:6.1%}' if measured else f'{"未計測":>8} {"":6}'
+        print(f'  {name:<20} {n:9,d} {n/total_n:6.1%} {measured/n:7.0%} {cpu_text} {sent/1e6:8.1f}', file=out)
+    print('\n  推定CPUの多い経路                                   件数  CPU計測  CPU/件ms  送信KB/件', file=out)
+    ranked = sorted((kv for kv in routes.items() if estimates[kv[0]]), key=lambda kv: -estimates[kv[0]])
+    for key, r in ranked[:15]:
+        print(f'  {key[:50]:<50} {r["n"]:7,d} {r["cpuN"]/r["n"]:7.0%} {r["cpuUs"]/r["cpuN"]/1000:9.1f}'
+              f' {r["bytes"]/r["n"]/1000:10.1f}', file=out)
+    unmeasured = sum(r['n'] for r in routes.values() if not r['cpuN'])
+    if unmeasured:
+        print(f'  CPUを1件も計測できなかった経路の件数: {unmeasured:,} 件（推定CPUに含まない）', file=out)
 
 
 def load_routes():

@@ -35,6 +35,7 @@ export async function loadNotesPageData(): Promise<NotesPageData> {
 /** Search article titles and bodies in the database without sending all bodies to the browser. */
 export async function searchNoteArticles(rawQuery: string): Promise<NoteArticleSearchResult[]> {
   await getCurrentProfile();
+  if (typeof rawQuery !== "string") return [];
   const query = rawQuery.trim().slice(0, 100);
   if (!query) return [];
 

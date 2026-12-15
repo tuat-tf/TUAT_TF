@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, SlidersHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { safeDelete } from "@/lib/safe-update";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -53,50 +54,49 @@ export function CompetitionEventManager({
   const [catalogToCheck, setCatalogToCheck] = useState<CompetitionEvent | null>(null);
   const [catalogRetryAllowed, setCatalogRetryAllowed] = useState(false);
 
-  /** ドラッグした順に 10 刻みで振り直す（数字を手で入れなくてよいように） */
+  /**
+   * ドラッグした順に 10 刻みで振り直す（数字を手で入れなくてよいように）。
+   * DB側で1つのトランザクションとして行うので、一部の種目だけ順番が変わったまま残ることはない。
+   */
   async function reorder(next: CompetitionEvent[]) {
     if (busy || reviewRequired) return;
     const previous = items;
     const renumbered = next.map((e, index) => ({ ...e, sort_order: (index + 1) * 10 }));
     setBusy(true);
     setItems(renumbered);
-    const supabase = createClient();
-    const results = await Promise.allSettled(renumbered.map(async (event) =>
-      supabase.from("competition_events")
-        .update({ sort_order: event.sort_order })
-        .eq("name", event.name)
-        .select("name"),
-    ));
-    setBusy(false);
-    if (results.some(result => result.status === "rejected" || result.value.error || result.value.data?.length !== 1)) {
+    try {
+      const { data, error } = await createClient().rpc("reorder_competition_events", { names_in: renumbered.map((event) => event.name) });
+      if (!error && data === renumbered.length) { router.refresh(); return; }
+      setItems(previous);
+      if (error?.code) {
+        // 他の管理者が種目を追加・削除した、または権限がない。何も変わっていない。
+        setOperationError(error.code === "40001"
+          ? "ほかの人が種目を変更しました。画面を再読み込みしてから並べ替えてください"
+          : "並び順を保存できませんでした");
+        if (error.code === "40001") setReviewRequired(true);
+        return;
+      }
+      setReviewRequired(true);
+      setOperationError("並び順を保存できたか確認できませんでした。画面を再読み込みして確認してください");
+    } catch {
       setItems(previous);
       setReviewRequired(true);
-      setOperationError("並び順をすべて保存できたか確認できませんでした。画面を再読み込みして確認してください");
-      router.refresh();
-      return;
+      setOperationError("並び順を保存できたか確認できませんでした。画面を再読み込みして確認してください");
+    } finally {
+      setBusy(false);
     }
-    router.refresh();
   }
 
   async function remove(event: CompetitionEvent) {
     if (busy || reviewRequired) return false;
-    try {
-      const { data, error } = await createClient()
-        .from("competition_events")
-        .delete()
-        .eq("name", event.name)
-        .select("name");
-      if (error || !data || data.length !== 1) {
-        showToast("種目を削除できませんでした");
-        return false;
-      }
-      setItems((old) => old.filter((e) => e.name !== event.name));
-      router.refresh();
-      return true;
-    } catch {
+    const result = await safeDelete(createClient(), "competition_events", { name: event.name });
+    if (!result.ok) {
       showToast("種目を削除できませんでした");
       return false;
     }
+    setItems((old) => old.filter((e) => e.name !== event.name));
+    router.refresh();
+    return true;
   }
 
   async function addToCatalog(name: string) {
@@ -179,43 +179,36 @@ export function CompetitionEventManager({
     } finally { setBusy(false); }
   }
 
+  /** 件数の確認と書き換えをDB側で1つのトランザクションとして行う。件数が変わっていたら何も変えない。 */
   async function mergeInto(from: string, to: string, expected: number) {
-    if (busy || reviewRequired || !to) return;
+    if (busy || reviewRequired || !to || expected < 1) return;
     setBusy(true);
     setOperationError(null);
-    let writing = false;
     try {
-      const supabase = createClient();
-      const { count, error: countError } = await supabase.from("pb_records")
-        .select("id", { count: "exact", head: true }).eq("event_name", from);
-      if (countError || count === null) {
-        setOperationError("記録の件数を確認できませんでした。もう一度お試しください");
+      const { data, error } = await createClient().rpc("merge_competition_event_name", { from_in: from, to_in: to, expected_in: expected });
+      const result = data?.[0];
+      if (error?.code) {
+        setOperationError("種目名を統一できませんでした。権限と種目の登録を確認してください");
         return;
       }
-      if (count !== expected || expected === 0) {
+      if (error || !result) {
         setReviewRequired(true);
-        setOperationError("記録の件数が変わっています。画面を再読み込みして確認してください");
+        setOperationError("種目名を変更できたか確認できませんでした。画面を再読み込みして確認してください");
         return;
       }
-      writing = true;
-      const { data, error } = await supabase.from("pb_records")
-        .update({ event_name: to }).eq("event_name", from).select("id");
-      if (error || !data || data.length !== expected) {
+      if (result.updated !== expected) {
         setReviewRequired(true);
-        setOperationError("種目名をすべて変更できたか確認できませんでした。画面を再読み込みして確認してください");
-        router.refresh();
+        setOperationError(`記録の件数が変わっています（現在${result.current_count}件）。画面を再読み込みして確認してください`);
         return;
       }
       setPending((old) => old.filter((e) => e.name !== from));
       setMerging(null);
       setMergeTo("");
-      showToast(`${data.length}件の記録を「${to}」に統一しました`, "success");
+      showToast(`${result.updated}件の記録を「${to}」に統一しました`, "success");
       router.refresh();
     } catch {
-      setReviewRequired(writing);
-      setOperationError(writing
-        ? "種目名を変更できたか確認できませんでした。画面を再読み込みして確認してください"
-        : "記録の件数を確認できませんでした。もう一度お試しください");
+      setReviewRequired(true);
+      setOperationError("種目名を変更できたか確認できませんでした。画面を再読み込みして確認してください");
     } finally {
       setBusy(false);
     }

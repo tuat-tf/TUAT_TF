@@ -1,148 +1,95 @@
-# 練習記録・メニューのスプレッドシート双方向同期（実装指示）
+# 練習記録とスプレッドシートの連携
 
-> 2026-10-02の案内: 本書は初期設計の履歴。現在のAPI正本は `gas/sync-clasp/Code.js`、期間/入力方法は `src/lib/sheet-period.ts`、定期実行は `ops/pc-jobs/README.md`。本文中の旧 `TF/gas/Code.gs` と手動再デプロイ案内を、そのまま現在の実行指示にしない。
-> **2026-09-04 現行運用:** アプリで保存した練習記録はその場でスプレッドシートへ書き込む。スプレッドシートで入力・変更した記録のアプリへの取り込みは、毎日0:00 JSTの1回だけ実行する。画面表示時の取り込みと通常UIからの手動全件取り込みは廃止済み。以下の毎時同期に関する記述は旧設計の履歴として残す。
+練習記録を、部員別シートのあるGoogleスプレッドシートと連携する仕組み。いまの動きを先に書き、最後に経緯を短く残す。
 
-> 前提: `origin/master` が正・force-push禁止・作業前 pull。マイグレーションは新タイムスタンプ＆冪等。
-> これは「予定の一括入力」とは**別機能**。あちらはアプリ独自フォーマットの新規スプシ（実装済み。設計メモは2026-09-13に削除した）。
-> こちらは **既存の `D:\AI\Antigravity\TF` 構造のスプレッドシート**（部員別シート）との同期。
+正本はコード。食い違ったらコードを正とし、この文書を直す。
 
-## 0. 方針（確定）
-
-- **方式A: GASブリッジ**。TFの `gas/Code.gs` をWeb App公開し、アプリのサーバーからHTTPで叩く。OAuth不要。
-- **対象データ: 練習記録（最優先）＋ 月別メニュー(フェーズ2)**。つぶやき・いいね・コメント(リプライ)は**アプリ限定**（同期しない）。
-- **双方向。1時間ごとに pg_cron で同期**。競合は **last-writer-wins**（`updated_at <= synced_at`→スプシ優先で取込／それ以外→アプリ優先で書き戻し）。
-- **見出し名ベースの統一マッピング**。GASは「`日付` を含む行」を見出し行として検出し（中長距離=1行目／短距離=2行目どちらも可）、**見出し名で生セルを読み書き**する（`fetchAllRaw` / `writeCells`）。アプリ側が「アプリ項目↔見出し名」を解決する。
-  - 中長距離: `低強度/中強度/高強度/解糖系/流し/補強/結果/感想` をキーワード一致で数値・テキスト枠へ。
-  - 短距離: `メニュー/目的・意識/タイム/補強/コメント` を既存フィールドへ、`起床T/就寝T/昼寝/睡眠T/考えたこと` 等の独自列は**カスタム項目**で対応。
-- **対応できる構造**: 見出し行が1行目でない／週ごとの目標ブロックで空行・ヘッダー再出現／重複見出し（最初を採用）。**`日付` 見出しが全く無いシートは対象外**。
-
-## 1. スプシ構造（TF と同一）
-
-記録用スプレッドシート（`SPREADSHEET_ID`）:
-- **部員ごとに1シート**。シート名は `B1〇〇` / `M2〇〇`（正規表現 `^[BM]\d`）。
-- ヘッダー行は `低強度` を含む行で自動検出。列はヘッダー名で動的特定:
-  `日付(A列固定) / 低強度 / 中強度 / 高強度 / 解糖系 / 流し / 補強 / 感想(コメント/反省/状態) / 結果(ペース) / 実際の距離(or 距離)`。
-- 感想列より右の空ヘッダー列は「リプライ」（**今回は同期対象外**）。
-- **月別メニュー**シート: `5月メニュー` 等。列 `日付 / 曜日 / 時間 / 場所 / メニュー / ペース / 備考`。
-
-## 2. データマッピング（記録）
-
-| スプシ列 | アプリ `practice_records` |
+| 内容 | 正本 |
 |---|---|
-| 日付 | `recorded_date` (yyyy-MM-dd) |
-| 低強度 | `dist_low` |
-| 中強度 | `dist_mid` |
-| 高強度 | `dist_high` |
-| 解糖系 | `dist_speed` |
-| 流し | `strides` |
-| 補強 | `strength_text` |
-| 感想 | `memo` |
-| 結果 | `result_text` |
-| （なし） | `condition` … **アプリ限定**（列が無いので同期しない） |
-| （なし） | `menu_text` / `focus_text`（短距離系）… **アプリ限定**（標準TFシートに列が無い） |
+| GAS（シートへの書き込み・シート名の一覧） | `gas/sync-clasp/Code.js` |
+| 対象期間・入力方法 | `src/lib/sheet-period.ts`・`src/lib/sheet-input-mode.ts` |
+| 連携の本体 | `src/lib/sheet-sync/`（`run.ts` が進行役、`pull.ts` 取り込み、`push.ts`・`push-receipt.ts` 書き込み、`clear.ts` 消去） |
+| API | `src/app/api/sheets/`・`src/app/api/admin/sheets/[id]/` |
+| 毎日の実行 | `ops/pc-jobs/`（[README](../ops/pc-jobs/README.md)） |
 
-- 部員の同定: `profiles.sheet_name`（プロフィール画面で選択）↔ シート名。`sheet_name` 未設定の部員は同期対象外。
-- GAS `writePracticeRecord` payload: `{ memberName, date, jog, mlt, cv, speed, strides, reinforce, comment, result, total }`。
-- GAS `fetchAll` 返却: `{ name, gid, records:[{date,total,jog,mlt,cv,speed,strides,reinforce,comment,result,replies}] }`。
+`gas/combined.gs`（GASの旧合体版）は使われている可能性があるので消さない。
 
-## 3. データマッピング（メニュー）※フェーズ2の push を含む
+## 1. 対象と入力方法
 
-| スプシ列(月別メニュー) | アプリ |
-|---|---|
-| 日付 | `practice_schedules.schedule_date`（`schedule_type='practice'`） |
-| 時間 | `meeting_time` |
-| 場所 | `venue_name` / `location` |
-| メニュー(+ペース/備考) | `practice_menus.content`（`status='published'`, `target_block=NULL`=全体） |
+- 対象は練習記録だけ。コメント・返信・つぶやき・いいねはアプリだけで扱う。
+- 書き込み先は2026-10-01以降の記録用スプレッドシート（`OCTOBER_SHEET_ID`）。部員ごとに1シート。9月以前の記録の旧スプレッドシートとの連携は2026-10-08 0:00（JST）で終わった。
+- 部員は「マイページ → 設定 → 練習記録」（`/mypage/settings/records`）で、自分のシートと連携する項目を選び、入力方法を決める。
 
-- メニューは「日ごと1本（全体）」というスプシ構造のため、アプリのブロック別・対象者指定は表現できない（lossy）。
-- さらに `practice_menus.author_id` が必須・既存予定との重複排除・RLS など本番リスクがあるため、**メニュー同期は丸ごとフェーズ2**に回す。
-- GAS 側（`fetchPractice` pull / `writeMenu` push）はフェーズ2用に**準備済み**。
+| 入力方法（画面の表記） | 値 | アプリで保存したとき | 毎日0時の取り込み |
+|---|---|---|---|
+| スプレッドシートとアプリの両方から入力 | `sheet` | シートへ書き込む | する |
+| アプリからのみ入力 | `app_only` | シートへ書き込む | しない |
+| スプレッドシートと連携しない | `off` | 書き込まない | しない |
 
-## 4. DB変更（マイグレーション）
+- 項目はシートの見出しの名前で対応づける。見出し行は「日付」を含む行。シートに見出しがない項目は書き込まず、画面に「欄がなかった」と出す。列を勝手に増やさない。計算式の列（実際の距離など）は書き込まない。
+- 設定のときにシートの見出しの指紋（`sheet_header_signature`）を記録する。あとで見出しが変わり、項目の位置を決め直せないときは、その部員の取り込みと書き込みを止め、アプリで入力項目を確かめ直すよう案内する。
+- 同じシートを2人以上が選んでいると、どちらの記録か決められないので、両方とも連携しない。
+- 設定の案内を変えた2026-09-30より前の確認しかない部員は「要確認」になり、アプリを開くと先に設定の確認画面が出る。
 
-```sql
-ALTER TABLE profiles        ADD COLUMN IF NOT EXISTS sheet_name    TEXT;
-ALTER TABLE profiles        ADD COLUMN IF NOT EXISTS record_fields JSONB DEFAULT '[]';  -- カスタム項目定義
-ALTER TABLE practice_records ADD COLUMN IF NOT EXISTS custom        JSONB DEFAULT '{}';  -- カスタム項目の値
-ALTER TABLE practice_records ADD COLUMN IF NOT EXISTS updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW();
-ALTER TABLE practice_records ADD COLUMN IF NOT EXISTS synced_at     TIMESTAMPTZ;  -- 最後にシートと突合した時刻
--- updated_at 自動更新トリガー（同期書き込み時は updated_at=synced_at にして誤 push を防ぐ）
--- sheet_sync_runs ログ表（最終実行・件数・エラー。手動同期ボタンの結果表示用）
-```
+## 2. アプリで保存したとき（その場で書き込む）
 
-- `profiles.record_fields`: `[{key,label,type:'text'|'number'}]`。アプリの項目名 `label` とスプシ列名が完全一致する項目だけ同期する。アプリからスプシの列名は変更しない。
-- 記録フォームは「中長距離の数値枠 or 短距離の自由記述枠」＋ この**カスタム項目**を動的描画（`RecordForm`）。プロフィール編集で項目を追加・削除。
+- 記録を保存すると、画面が `POST /api/sheets/push-record` を呼び、その1件をシートの同じ日付の行へ書き込む。空欄も送り、シートの欄を空にする。
+- 送る前に、DBへ送信の記録（受領証）を確保する。結果が返ったら、書き込みの完了を同じ記録に残す。
+- 書き込めなかった記録は「書き込み待ち」（`pending_sheet_push`）として残り、毎日0時の実行が再び送る（1回に最大25件。`SHEET_SYNC_PUSH_LIMIT`）。
+- アプリで記録を消したり日付を変えたりすると、シートの元の日付の欄を空にする予定（`sheet_pending_clears`）を作り、`POST /api/sheets/clear-deleted` で空にする。日付の行そのものは消さない。その日にアプリの記録を作り直した場合は、空にせず記録の書き込みで置き換える。
+- 中長距離のメニューは、メニュー作成の権限を持つ人が保存したとき、GASの `writeMiddleLongMenu` で中長距離のシートへ書き込む（`src/app/api/middle-long-menus/route.ts`）。
 
-- `practice_records` に一意制約は**追加しない**（既存の重複リスク回避）。突合は同期コードで `user_id + recorded_date` をキーに手動マッチ。
+### 結果が分からないとき（送り直さない）
 
-## 5. GAS変更（`TF/gas/Code.gs`・ユーザーが再デプロイ）
+- 応答が届かない・途中で切れたなど、シートに書けたか分からない送信は「結果不明」として受領証を残し、**同じ内容を自動で送り直さない**。
+- 毎日0時の実行で、公開されているシートの行が、その送信の内容と完全に一致したときだけ「書き込み済み」として片付ける。一致しなければ結果不明のまま残す。
+- GASが「何も書いていない」と明示したとき、または送る前に止めたときだけ、確保を外して通常の送信に戻す。外せたか確かめられなければ、結果不明と同じに扱う。
+- 結果不明・書き込み待ち・空にする予定がある日付は、シートからの取り込みの対象から外す（アプリの内容がシートの古い内容で戻されないように）。
 
-- `SYNC_SECRET` 定数を追加。**書き込み系と新GET（listMembers/fetchAllRaw）**で `?secret=` / `postData.secret` を検証（空なら無検証＝開発用）。
-  - 注意: 設定すると **secret を送らない旧TFアプリの投稿は弾かれる**（閲覧の fetchAll 等は従来どおり）。
-- `findGenericHeaderIndex`: 「`日付`を含む行」を見出し行として検出（中長/短距離どちらも対応）。
-- `fetchAllRaw`（GET）: 全 `[BM]\d` シートを `{name, gid, header[], records:[{date, cells:{見出し→値}}]}` で返す。マッピングはアプリ側。
-- `writeCells`（POST）: `{memberName, date, cells:{見出し→値}}` を見出し名で upsert（無い見出しはスキップ＝列は勝手に増やさない）。
-- `listMembers`（GET）: シート名一覧（プロフィールのプルダウン用）。
-- `writeMenu`（POST・フェーズ2用に準備）。
+## 3. 毎日0時の取り込み
 
-## 6. アプリ側構成
+- 定期処理（`ops/pc-jobs`）が毎日0時（JST）に `POST /api/sheets/sync` を `Authorization: Bearer <SHEET_SYNC_SECRET>` で呼ぶ。1回に最大100人を処理し、残りは次の回に回す。
+- シートの内容は、公開されているCSVから読む。読み取りに失敗したシートを0件として扱わない（その部員は飛ばし、失敗として記録する）。
+- 取り込む範囲: 初回はシートの開始日（2026-03-23）以降の全履歴、それ以後は直近1か月。未来の日付と空の行は取り込まない。
+- 取り込むのは入力方法が `sheet` の部員だけ。シートにあってアプリにない日は、新しい記録として取り込む。アプリにもある日は、見出しを確認済みの項目について、シートの値（空欄を含む）でアプリの記録を直す。投稿の時刻と投稿元は変えない。
+- 同じ日付にアプリかシートで2件以上の記録があるときは、どちらも触らず「重複のため見送り」として記録する。
+- 実行の結果は `sheet_sync_runs` に残る。10分以上「実行中」のまま残った回は、次の実行が「タイムアウトのため中断」に直す。
 
-- `src/lib/sheet-sync.ts`: スプシ⇔Supabaseのマッピング・突合（純TS、テスト可能）。
-- `POST /api/sheets/sync`: `SHEET_SYNC_SECRET` 必須。記録の pull→突合→反映 と push、メニュー pull を実行。`sheet_sync_runs` に結果記録。
-- `GET /api/sheets/members`: ログインユーザー向け。GAS `listMembers` を中継してプルダウン候補を返す。
-- `ProfileEditForm`: 「スプレッドシートの自分のシート」プルダウン（候補は `/api/sheets/members`）。
-- 管理者向け「今すぐ同期」ボタン（マイページ）→ `/api/sheets/sync` を起動し結果表示。
+### 定期処理との関係
 
-## 7. スケジューリング（pg_cron + pg_net）
+- 記録の取り込みの回が失敗・結果不明になると、定期処理は `sheetWritesBlocked` を残し、次の回からはシートへの書き込みをせず取り込みだけ行う（`skipSheetWrites`）。APIが「書き込みはしていない」と明示した失敗（読み取りの失敗・見出しの不一致）では止めない。
+- 止まった回はさかのぼって実行しない。結果不明の回を自動で送り直さない。直し方は [ops/pc-jobs/README.md](../ops/pc-jobs/README.md)。
 
-`pg_cron` で1時間ごとに `pg_net.http_post` で `/api/sheets/sync` を叩き、`SHEET_SYNC_SECRET` を Authorization に付与する。
-**URL・シークレットは Vault に入れる**ので、この SQL はリポジトリに秘密を残さない（マイグレーションには含めず、Supabase SQL Editor で一度だけ実行）。
+## 4. 書き込みを止める仕組み
 
-```sql
--- 1) 拡張（未導入なら）
-create extension if not exists pg_cron;
-create extension if not exists pg_net;
+- アプリの環境変数 `SHEET_SYNC_ENABLED=true` のときだけ、シートへの書き込みと取り込みの反映を行う。それ以外は確認（dryRun）だけを受け付ける。
+- バックアップの状態が書き込みを止めているとき（`pcAppWriteProtectionResponse`）は、何も送らない。
+- 必要な環境変数: `SHEET_SYNC_GAS_URL`（GASのウェブアプリのURL）、`SHEET_SYNC_SECRET`（GASと共有する鍵。GAS側はスクリプトのプロパティ `SYNC_SECRET`。未設定ならGASはすべて拒否する）、`SHEET_SYNC_ENABLED`。本番の値は本番PCの設定にあり、反映（`pc-release.py`）が引き継ぐ。値の所在は [鍵の地図](../ops/handoff/KEYS-MAP.md)。
 
--- 2) URL とシークレットを Vault に保存（値は自分のものに置き換え。再実行時は先に既存を削除）
-select vault.create_secret('https://tuat-tf.vercel.app/api/sheets/sync', 'sheet_sync_url');
-select vault.create_secret('<SHEET_SYNC_SECRET>', 'sheet_sync_secret');
+## 5. 管理画面でできること
 
--- 3) 毎時0分に実行
-select cron.schedule(
-  'sheet-sync-hourly',
-  '0 * * * *',
-  $$
-  select net.http_post(
-    url := (select decrypted_secret from vault.decrypted_secrets where name = 'sheet_sync_url'),
-    headers := jsonb_build_object(
-      'Content-Type', 'application/json',
-      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'sheet_sync_secret')
-    ),
-    body := '{}'::jsonb
-  );
-  $$
-);
+「管理 → スプレッドシート連携」（`/admin/sheets`）。システム・大会管理の権限が要る（一般部員プレビュー中は使えない）。
 
--- 解除する場合: select cron.unschedule('sheet-sync-hourly');
-```
+- 連携の状態を見る: 最後の実行が完了したか、未解消のエラーがあるか（`GET /api/sheets/sync-status`。このAPIは部員・ロール管理の権限でも読める）。
+- 部員ごとの連携の状態を見て、シート・入力方法・項目を本人の代わりに直す（`/admin/sheets/<部員ID>`）。保存は、開いたときの設定とシートの見出しから変わっていないときだけ通る（変わっていたら読み直すよう案内する）。
 
-## 8. 必要な環境変数
+画面から取り込みを手で実行するボタンはない。`POST /api/sheets/sync` は部員・ロール管理の権限があればログイン中の手動実行も受け付けるが、通常は使わない。
 
-| 変数 | 場所 | 用途 |
-|---|---|---|
-| `SHEET_SYNC_GAS_URL` | Vercel | デプロイ済みGASの `/exec` URL |
-| `SHEET_SYNC_SECRET`  | Vercel + GAS定数 + pg_cron | 同期APIとGASの共有シークレット |
+## 6. 止めた機能
 
-## 9. デプロイ手順（ユーザー作業）
+再開しない。古い版の画面から呼ばれても、何も送らないように残してある。
 
-1. `TF/gas/Code.gs` を更新内容で**再デプロイ**（ウェブアプリ／自分として実行／全員アクセス可）。`SYNC_SECRET` を設定。
-2. Vercel に `SHEET_SYNC_GAS_URL` `SHEET_SYNC_SECRET` を登録。
-3. マイグレーション適用（`"Y" | npx --yes supabase db push`）。
-4. 各部員がプロフィールで自分のシートを選択。
-5. 管理者が「今すぐ同期」で動作確認 → 問題なければ §7 の SQL で pg_cron を登録。
+- スプレッドシートの返信との連携（`/api/sheets/reply` は 410 を返す。GASの `writeReply`・`deleteReply` も拒否する）。
+- 旧スプレッドシートとの一括の突き合わせ（`/api/sheets/reconcile` は 409 で設定画面へ案内する）。
+- 9月以前の記録の旧スプレッドシートとの連携（2026-10-08で終了）。
+- 画面を開いたときの取り込み、マイページからの手動の全件取り込み、毎時の取り込み。
+- 予定のスプレッドシートの自動同期（`/api/schedule-sheets/cron-sync` は定期処理から呼んでいない）。
 
-## 10. 段階リリース
+## 7. 経緯
 
-- **フェーズ1（今回）**: 記録の双方向同期＋プロフィール選択＋手動同期＋pg_cron。
-- **フェーズ2**: メニュー同期（pull/push）、差分最適化（変更行のみ pull）、競合UIの可視化。
+- 2026-06: GAS（ウェブアプリ）をアプリのサーバーから呼ぶ方式で、練習記録の連携を作った。当時は旧クラウドSupabaseの `pg_cron` で毎時実行していた。
+- 2026-07〜09: 部員ごとの記録の保存先、見出し名での対応づけ、アプリで消したときにシートも空にする動き（2026-09-26）を加えた。2026-09-04から、取り込みは毎日0時の1回だけにした。
+- 2026-10: 10月以降の新しいスプレッドシートへ移り、入力方法（両方・アプリのみ・連携しない）を選ぶ形にした。旧スプレッドシートとの連携は10-08で終えた。返信の連携も止めた。
+- 2026-11: 本番をこのPCへ移し、毎日0時の実行は定期処理（`ops/pc-jobs`）が行う。旧クラウドの `pg_cron`・`pg_net`・Vercelの環境変数・旧TFアプリのGASは使っていない。
+
+`src/app/api/sheets/sync/route.ts` と `src/lib/sheet-sync/run.ts` のコメントには、まだ「pg_cron」「毎時同期」と書かれているが、いまの呼び出し元は定期処理である。

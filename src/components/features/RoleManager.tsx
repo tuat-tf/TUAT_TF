@@ -52,9 +52,16 @@ export function RoleManager({ roles: initialRoles, members, categories: initialC
   async function reorder(next: AppRole[]) {
     const previous = roles;
     setRoles(next);
-    const { error } = await createClient().rpc("reorder_roles", { role_ids: next.map((role) => role.id) });
-    if (error) { setRoles(previous); showToast("並び順を更新できませんでした"); }
-    else if (!(await refreshRoleCatalog())) showToast("並び順は保存しました。画面の更新に時間がかかる場合があります");
+    try {
+      const { error } = await createClient().rpc("reorder_roles", { role_ids: next.map((role) => role.id) });
+      if (error) {
+        setRoles(previous);
+        showToast(error.code ? "並び順を更新できませんでした" : "並び順を保存できたか確認できませんでした。画面を開き直して確認してください");
+      } else if (!(await refreshRoleCatalog())) showToast("並び順は保存しました。画面の更新に時間がかかる場合があります");
+    } catch {
+      setRoles(previous);
+      showToast("並び順を保存できたか確認できませんでした。画面を開き直して確認してください");
+    }
   }
 
   function renderRole(role: AppRole) {

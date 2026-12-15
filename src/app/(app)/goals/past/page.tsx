@@ -2,13 +2,13 @@ import { SubHeader } from "@/components/layout/SubHeader";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { CompetitionGoalLink } from "@/components/features/CompetitionGoalLink";
-import { getCurrentProfile } from "@/lib/supabase/auth";
+import { getCurrentUserId } from "@/lib/supabase/auth";
 import { getGoalHub } from "@/lib/queries";
 
 /** 過去の目標（終わった大会の一覧）。大会を選ぶとその大会の目標を見られる。 */
 export default async function PastGoalsPage() {
-  const profile = await getCurrentProfile();
-  const { past, myGoalCounts } = await getGoalHub(profile.id);
+  // 自分のIDだけで引ける。プロフィールの取得は待たない。
+  const { past, myGoalCounts } = await getGoalHub(await getCurrentUserId());
 
   return (
     <>

@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Linkify } from "@/components/common/Linkify";
 import { GoalEditor } from "@/components/features/GoalEditor";
 import { CompetitionGoalLink } from "@/components/features/CompetitionGoalLink";
-import { getCurrentProfile } from "@/lib/supabase/auth";
+import { getCurrentProfile, getCurrentUserId } from "@/lib/supabase/auth";
 import { MonthlyGoals } from "@/components/features/MonthlyGoals";
 import { getGoalHub, getMonthlyGoals } from "@/lib/queries";
 import { jstToday } from "@/lib/date";
@@ -17,10 +17,12 @@ import { jstToday } from "@/lib/date";
  * 大会ごとの入力・一覧そのものは /competitions/[id]/goals が担当する。
  */
 export default async function GoalsPage() {
-  const profile = await getCurrentProfile();
-  const [{ upcoming, past, myGoalCounts }, monthlyGoals] = await Promise.all([
-    getGoalHub(profile.id),
-    getMonthlyGoals(profile.id),
+  // 目標の取得は自分のIDだけで始められるので、プロフィールと同時に投げる。
+  const userId = await getCurrentUserId();
+  const [profile, { upcoming, past, myGoalCounts }, monthlyGoals] = await Promise.all([
+    getCurrentProfile(),
+    getGoalHub(userId),
+    getMonthlyGoals(userId),
   ]);
 
   return (

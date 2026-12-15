@@ -16,6 +16,8 @@ Cloudflare → Tunnel → gateway（127.0.0.1のみ） → Next.js → PC内のD
 | `tuat-local-jobs` | `ops/local-minimal/runtime.py --jobs` → `ops/pc-jobs/run.mjs` |
 | `tuat-local-backup` | `ops/local-minimal/backup.py`（タイマーで1日1回） |
 
+- Node は `/opt/node-v24.19.0-linux-x64/bin/node`（24.19.0）。`runtime.py` がこのパスを固定して検査する。
+- 許可リストにない `tuat-*` の systemd ユニットがあると、起動前の検査（`runtime.py` の `host_gate`）が起動を拒む。ユニットを足さない（README の「止まったとき」）。
 - gateway も Next.js も 127.0.0.1 でだけ待ち受ける。外から届くのは Tunnel 経由の gateway だけ。
 - Next.js は root ではなく専用の UID（65530）で動く。`linux-application-sandbox.sh` が `/mnt`（Windows側のファイル）を見えなくしてから権限を落とすので、アプリからバックアップや鍵は読めない。
 - gateway は入口の制限（大きさ・時間・Origin）をするだけ。本人確認と権限はアプリと DB（RLS）が行う。
@@ -46,6 +48,7 @@ Cloudflare → Tunnel → gateway（127.0.0.1のみ） → Next.js → PC内のD
 | `runner-lock.mjs` / `backup-owner.mjs` | 二重起動の防止 |
 | `cloudflare/` | 公開URLの Worker と Tunnel の設定 |
 | `power-saving.ps1`、[POWER-SAVING.md](POWER-SAVING.md) | 本番PCの消費電力を下げる設定 |
+| `route-usage.mjs` / `usage.py` | 利用量の計測と報告（PCから移す検討用。使い方と推定の方法は [README](../../README.md) の「利用量を見る」） |
 | `*.example.*` | 設定の形の例（値は入っていない） |
 
 `runner-lock.mjs` と `release.mjs` には、WSL ではなく Windows で直接動かしていた頃の分岐が残っている（`npm run test:ops:windows` が試験している）。本番では通らない。

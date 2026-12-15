@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { link, mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { GET, HEAD } from "@/app/api/local-image/route";
 import { ImageNotFoundError, signedImageUrl, uploadImage, removeImages } from "./image-storage";
-import { localImageInventory, uploadLocalImage } from "./local-image-storage";
+import { localImageInventory, sameStoredFile, uploadLocalImage } from "./local-image-storage";
 
 const path = "member-1/avatar.webp";
 let temporary: string, root: string, bytes: Buffer;
@@ -78,4 +78,20 @@ it("reports a lost storage root as unavailable rather than a missing photograph"
   await rm(root,{recursive:true,force:true});
   expect((await GET(request(url))).status).toBe(503);
   await expect(signedImageUrl("avatars",path,60)).rejects.not.toBeInstanceOf(ImageNotFoundError);
+});
+it("refuses to serve an image that has a second hard link", async () => {
+  await uploadImage("avatars", path, bytes);
+  await link(join(root, "avatars", path), join(temporary, "outside.webp"));
+  await expect(signedImageUrl("avatars", path, 60)).rejects.toMatchObject({ code: "UNAVAILABLE" });
+});
+it("compares device and file id of the opened file and its path", () => {
+  const opened = { dev: 2080, ino: 17660 };
+  expect(sameStoredFile(opened, { dev: 2080, ino: 17660 }, "linux")).toBe(true);
+  expect(sameStoredFile(opened, { dev: 0, ino: 17660 }, "linux")).toBe(false);
+  expect(sameStoredFile(opened, { dev: 2081, ino: 17660 }, "linux")).toBe(false);
+  expect(sameStoredFile(opened, { dev: 2080, ino: 17661 }, "linux")).toBe(false);
+  // Windows: lstat() gives dev 0 (fstat gives the volume serial); the file id must still match.
+  expect(sameStoredFile(opened, { dev: 0, ino: 17660 }, "win32")).toBe(true);
+  expect(sameStoredFile(opened, { dev: 0, ino: 17661 }, "win32")).toBe(false);
+  expect(sameStoredFile(opened, { dev: 2081, ino: 17660 }, "win32")).toBe(false);
 });

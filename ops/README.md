@@ -25,7 +25,9 @@
 | `npm run test:ops:integration` | Linux と Node 24 | バックアップ・起動・Jobs・入口 |
 | `npm run test:ops:linux` | Linux の root と Node 24 | ロック・所有者・隔離（Python） |
 | `npm run test:cloudflare` | Node 24 | Cloudflare の入口 |
+| `python -I -B ops/pc-host/usage.test.py` | Python 3 | 利用量の報告（`usage.py`）。`-m unittest` ではなくこの形で走らせる |
 
-- このPCの開発用 Node は 22.14 なので、Node 24 が要る試験はそのままでは走らない。
+- このPCの開発用 Node は mise の 22.14（PATHにある素の `node` は v18 で使えない）なので、Node 24 が要る試験はそのままでは走らない。本番の Node は WSL 内の `/opt/node-v24.19.0-linux-x64/bin/node`（24.19.0）。
+- 画像ファイルの同一性の確認は、Windows の Node 22 では `lstat` の `dev` が0になるため `ino` だけを比べる。本番（Linux）は `dev` と `ino` の両方を比べる。Windows で試験が通っても、Linux での確認の代わりにしない。
 - Linux の試験は、本番と別の使い捨て環境で走らせる。本番の WSL のサービスや DB を試験のために変えない。
 - 環境が足りずに走らなかった試験は「未確認」と報告する。

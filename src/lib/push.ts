@@ -105,7 +105,18 @@ export async function registerPushSubscription(
  *
  * 画面には何も出さず、例外も外へ投げない。通知の許可も求めない。
  */
-export async function reconcilePushSubscription(
+let reconcileInFlight: Promise<PushReconcileResult> | null = null;
+
+/**
+ * 同じ画面で設定画面と自己修復が同時に呼んでも、確認と作り直しは1回だけ走らせる
+ * （並行すると、鍵の入れ替えで購読を二重に作り直すことがある）。
+ */
+export function reconcilePushSubscription(supabase: Client): Promise<PushReconcileResult> {
+  reconcileInFlight ??= reconcileOnce(supabase).finally(() => { reconcileInFlight = null; });
+  return reconcileInFlight;
+}
+
+async function reconcileOnce(
   supabase: Client,
 ): Promise<PushReconcileResult> {
   try {

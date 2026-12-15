@@ -14,7 +14,7 @@ import { Toggle } from "@/components/ui/toggle";
 import { ReorderList } from "@/components/ui/reorder-list";
 import { useToast } from "@/components/ui/toast";
 import { Linkify } from "@/components/common/Linkify";
-import { safeUpdate, safeUpdateMessage } from "@/lib/safe-update";
+import { safeDelete, safeUpdate, safeUpdateMessage } from "@/lib/safe-update";
 import type { VenueRow } from "@/types";
 import type { Database } from "@/types/database";
 import { safeHttpUrl } from "@/lib/safe-url";
@@ -47,34 +47,30 @@ export function VenueManager({ initial }: { initial: VenueRow[] }) {
   }
 
   async function remove(v: VenueRow) {
-    try {
-      const { data, error } = await createClient().from("venues").delete().eq("id", v.id).select("id");
-      if (error || !data || data.length !== 1) {
-        showToast("会場を削除できませんでした");
-        return false;
-      }
-      setItems((arr) => arr.filter((x) => x.id !== v.id));
-      router.refresh();
-      return true;
-    } catch {
+    const result = await safeDelete(createClient(), "venues", { id: v.id });
+    if (!result.ok) {
       showToast("会場を削除できませんでした");
       return false;
     }
+    setItems((arr) => arr.filter((x) => x.id !== v.id));
+    router.refresh();
+    return true;
   }
 
   async function reorder(next: VenueRow[]) {
     const previous = items;
     setItems(next);
-    const supabase = createClient();
-    const { error } = await supabase.rpc("reorder_venues", {
-      venue_ids: next.map((venue) => venue.id),
-    });
-    if (error) {
+    try {
+      const { error } = await createClient().rpc("reorder_venues", { venue_ids: next.map((venue) => venue.id) });
+      if (!error) { router.refresh(); return; }
       setItems(previous);
-      showToast("並び順を更新できませんでした");
-      return;
+      showToast(error.code ? "並び順を更新できませんでした" : "並び順を保存できたか確認できませんでした。画面を開き直して確認してください");
+    } catch {
+      // 1回の関数呼び出しなので一部だけ変わることはないが、結果は分からない。送り直さずに読み直す。
+      setItems(previous);
+      showToast("並び順を保存できたか確認できませんでした。画面を開き直して確認してください");
+      router.refresh();
     }
-    router.refresh();
   }
 
   return (

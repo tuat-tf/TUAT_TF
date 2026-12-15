@@ -102,6 +102,17 @@ async function imagePath(root: string, key: string, create: boolean) {
   return join(parent, parts.at(-1)!);
 }
 
+type FileIdentity = { dev: number; ino: number };
+/**
+ * True when the opened file and the path entry are the same file. On Windows, Node 22's
+ * lstat() reports dev 0 while fstat() reports the volume serial, so there only ino (the
+ * NTFS file ID) is compared when lstat's dev is 0. Linux (production) compares both.
+ */
+export function sameStoredFile(opened: FileIdentity, entry: FileIdentity, platform = process.platform) {
+  if (entry.ino !== opened.ino) return false;
+  return entry.dev === opened.dev || (platform === "win32" && entry.dev === 0);
+}
+
 async function imageFile(root: string, key: string) {
   const path = await imagePath(root, key, false);
   const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -109,8 +120,8 @@ async function imageFile(root: string, key: string) {
     const info = await handle.stat();
     // No symlinks, devices or hard links into files outside the storage directory.
     const entry = await lstat(path);
-    if (!info.isFile() || info.nlink !== 1 || entry.isSymbolicLink() || entry.ino !== info.ino ||
-        entry.dev !== info.dev || info.size > MAX_IMAGE_BYTES) throw new LocalImageStorageError("UNAVAILABLE");
+    if (!info.isFile() || info.nlink !== 1 || entry.isSymbolicLink() || !sameStoredFile(info, entry) ||
+        info.size > MAX_IMAGE_BYTES) throw new LocalImageStorageError("UNAVAILABLE");
     return { handle, size: info.size };
   } catch (error) { await handle.close(); throw error; }
 }

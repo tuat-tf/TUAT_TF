@@ -30,6 +30,10 @@ export function NotificationSettings({
   const [mention, setMention] = useState(initialMention);
   const [pushStatus, setPushStatus] = useState<'unsupported' | 'default' | 'granted' | 'denied'>('default');
   const [isSubscribed, setIsSubscribed] = useState(false);
+  // 端末の購読とサーバー登録を確かめ終えるまでは「オフ」と決めつけず、操作も受け付けない。
+  const [checking, setChecking] = useState(true);
+  // 種類ごとの保存中。同じ種類を連打しても、前の保存の結果を待ってから次を受け付ける。
+  const [savingFields, setSavingFields] = useState<ReadonlySet<string>>(new Set());
   const [isIos, setIsIos] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -48,9 +52,12 @@ export function NotificationSettings({
       // 端末に購読が残っていてもサーバー側の登録が消えていると通知は届かないので、
       // ここで登録し直し、直せなかったときは「オフ」と正直に表示する。
       const client = createClient();
-      reconcilePushSubscription(client).then((result) => {
-        setIsSubscribed(result === "registered" || result === "resubscribed");
-      });
+      reconcilePushSubscription(client).then(
+        (result) => setIsSubscribed(result === "registered" || result === "resubscribed"),
+        () => setIsSubscribed(false),
+      ).finally(() => setChecking(false));
+    } else {
+      setChecking(false);
     }
 
     const ua = window.navigator.userAgent.toLowerCase();
@@ -60,11 +67,17 @@ export function NotificationSettings({
   }, []);
 
   const handleChange = async (field: "notify_comment" | "notify_notice" | "notify_mention", value: boolean, setter: (val: boolean) => void) => {
+    if (savingFields.has(field)) return;
+    setSavingFields((current) => new Set(current).add(field));
     setter(value);
-    const result = await safeUpdate(supabase, "profiles", { [field]: value }, { id: profileId });
-    if (!result.ok) {
-      setter(!value);
-      showToast(safeUpdateMessage(result.reason));
+    try {
+      const result = await safeUpdate(supabase, "profiles", { [field]: value }, { id: profileId });
+      if (!result.ok) {
+        setter(!value);
+        showToast(safeUpdateMessage(result.reason));
+      }
+    } finally {
+      setSavingFields((current) => { const next = new Set(current); next.delete(field); return next; });
     }
   };
 
@@ -129,10 +142,16 @@ export function NotificationSettings({
       const reg = await navigator.serviceWorker.ready;
       const subscription = await reg.pushManager.getSubscription();
       if (subscription) {
-        await subscription.unsubscribe();
-        const subData = subscription.toJSON();
-        if (subData.endpoint) {
-          await supabase.from('push_subscriptions').delete().eq('endpoint', subData.endpoint);
+        // 届くかどうかは端末の購読で決まる。端末で解除できなかったら「オン」のまま伝える。
+        if (!await subscription.unsubscribe()) {
+          showToast('通知をオフにできませんでした');
+          return;
+        }
+        // サーバーの登録は消せなくても、配信が拒否された時点で片付く（端末ではもう届かない）。
+        const endpoint = subscription.toJSON().endpoint;
+        if (endpoint) {
+          const { error } = await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint);
+          if (error) console.warn('push subscription row was not removed; it is cleaned up when delivery is rejected');
         }
       }
       setIsSubscribed(false);
@@ -170,7 +189,7 @@ export function NotificationSettings({
 
   // 通知ON/OFFの本体。OFF→ONで「通知を許可しますか？」を出して購読、ON→OFFで解除。
   const handleToggleNotifications = async () => {
-    if (isProcessing) return;
+    if (isProcessing || checking) return;
     if (isSubscribed) {
       await handleUnsubscribe();
     } else {
@@ -192,11 +211,14 @@ export function NotificationSettings({
             variant="row"
             label="通知を受け取る"
             description={
-              pushStatus === "denied"
-                ? "ブラウザの設定で通知がブロックされています"
-                : "この端末に通知を表示します"
+              checking
+                ? "この端末の状態を確認中…"
+                : pushStatus === "denied"
+                  ? "ブラウザの設定で通知がブロックされています"
+                  : "この端末に通知を表示します"
             }
             checked={isSubscribed}
+            disabled={checking || isProcessing}
             onChange={handleToggleNotifications}
           />
 
@@ -209,7 +231,7 @@ export function NotificationSettings({
                 label="メンション"
                 description="つぶやきやストーリーで@メンションされたときに通知します"
                 checked={mention}
-                disabled={!isSubscribed}
+                disabled={!isSubscribed || savingFields.has("notify_mention")}
                 onChange={() => handleChange("notify_mention", !mention, setMention)}
               />
               <Toggle
@@ -217,7 +239,7 @@ export function NotificationSettings({
                 label="コメント"
                 description="自分の投稿へのコメントと、参加中スレッドの新しいメッセージを通知します。"
                 checked={comment}
-                disabled={!isSubscribed}
+                disabled={!isSubscribed || savingFields.has("notify_comment")}
                 onChange={() => handleChange("notify_comment", !comment, setComment)}
               />
               <Toggle
@@ -225,7 +247,7 @@ export function NotificationSettings({
                 label="お知らせ"
                 description="新しいお知らせが投稿されたときに通知します。"
                 checked={notice}
-                disabled={!isSubscribed}
+                disabled={!isSubscribed || savingFields.has("notify_notice")}
                 onChange={() => handleChange("notify_notice", !notice, setNotice)}
               />
             </div>

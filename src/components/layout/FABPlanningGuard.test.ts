@@ -5,6 +5,7 @@ const hooks = vi.hoisted(() => ({
   slots: [] as unknown[], index: 0, effects: [] as (() => unknown)[], dependencies: [] as unknown[][], effectIndex: 0,
   invalidate: vi.fn(), back: vi.fn(), saved: vi.fn(), closed: vi.fn(), dirty: vi.fn(),
   readSchedules: [] as unknown[], readMenus: [] as unknown[], readMembers: [] as unknown[], writes: [] as unknown[], insert: vi.fn(), update: vi.fn(), rpc: vi.fn(), getUser: vi.fn(),
+  failTable: null as string | null, stored: new Map<string, string>(),
 }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
@@ -52,7 +53,7 @@ vi.mock("@/lib/supabase/client", () => ({
         insert: (value: unknown) => { hooks.insert(value); return chain; },
         update: (value: unknown) => { hooks.update(value); return chain; },
         single: () => Promise.resolve(hooks.writes.shift() ?? { data: { id: "schedule-1", target_blocks: [] }, error: null }),
-        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: table === "practice_schedules" ? hooks.readSchedules : table === "practice_menus" ? hooks.readMenus : table === "profiles" ? hooks.readMembers : [], error: null }).then(resolve),
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve(hooks.failTable === table ? { data: null, error: { message: "network" } } : { data: table === "practice_schedules" ? hooks.readSchedules : table === "practice_menus" ? hooks.readMenus : table === "profiles" ? hooks.readMembers : [], error: null }).then(resolve),
       };
       return chain;
     },
@@ -60,7 +61,7 @@ vi.mock("@/lib/supabase/client", () => ({
 }));
 
 import { FAB } from "./FAB";
-import { MonthlyPlanningEditorV2 } from "@/components/features/MonthlyPlanningEditorV2";
+import { MonthlyPlanningEditor } from "@/components/features/MonthlyPlanningEditor";
 import { useFormDraft } from "@/components/ui/form-modal";
 
 function render<T>(view: () => T) {
@@ -92,7 +93,7 @@ function child(tree: unknown) { return elements(planning(tree)).find((node) => t
 function switchDialog(tree: unknown) { return elements(tree).find((node) => typeof node.props.onDiscard === "function" && node.props.intent === "save")!; }
 const handle = { current: null as { save: () => Promise<boolean> } | null };
 function plannerView() {
-  return (MonthlyPlanningEditorV2 as unknown as { render: (props: unknown, ref: unknown) => ReactElement }).render({
+  return (MonthlyPlanningEditor as unknown as { render: (props: unknown, ref: unknown) => ReactElement }).render({
     onSaved: hooks.saved, onClose: hooks.closed, onDirtyChange: hooks.dirty,
   }, handle);
 }
@@ -130,9 +131,15 @@ beforeEach(() => {
   for (const mock of [hooks.invalidate, hooks.back, hooks.saved, hooks.closed, hooks.dirty, hooks.insert, hooks.update, hooks.rpc, hooks.getUser]) mock.mockReset();
   hooks.getUser.mockResolvedValue({ data: { user: { id: "verified-user" } }, error: null });
   hooks.rpc.mockResolvedValue({ data: "menu-1", error: null });
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ rows: [] })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ rows: [], loadedMonths: [new Date().getMonth() + 1] })));
   vi.stubGlobal("window", { setTimeout: vi.fn(() => 1), clearTimeout: vi.fn() });
-  vi.stubGlobal("localStorage", { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() });
+  hooks.failTable = null;
+  hooks.stored.clear();
+  vi.stubGlobal("localStorage", {
+    getItem: vi.fn((key: string) => hooks.stored.get(key) ?? null),
+    setItem: vi.fn((key: string, value: string) => { hooks.stored.set(key, value); }),
+    removeItem: vi.fn((key: string) => { hooks.stored.delete(key); }),
+  });
 });
 
 describe("FAB schedule type protection", () => {
@@ -325,6 +332,8 @@ describe("monthly planning draft recovery", () => {
     hooks.readSchedules = [{ id: "schedule-1", schedule_date: date, meeting_time: "17:00:00", venue_name: "府中", target_blocks: [] }];
     render(plannerView); await flush();
     render(plannerView); await flush();
+    // Menus load after the schedules they belong to.
+    render(plannerView); await flush();
     let tree = render(plannerView);
     expect(daySections(tree)).toHaveLength(new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate());
     expect(elements(tree).some((node) => node.props.placeholder === "例: 集合方法、持ち物")).toBe(false);
@@ -368,5 +377,82 @@ describe("monthly planning draft recovery", () => {
     expect(hooks.saved).not.toHaveBeenCalled();
     expect(currentDraft()).toMatchObject({ dirty: true, busy: false });
     expect(textOf(tree)).not.toContain("保存結果を確認できませんでした");
+  });
+
+  it("does not offer empty days to fill in when the month could not be loaded, and loads again on retry", async () => {
+    hooks.failTable = "practice_schedules";
+    render(plannerView); await flush();
+    render(plannerView); await flush();
+    let tree = render(plannerView);
+    expect(daySections(tree)).toHaveLength(0);
+    expect(textOf(tree)).not.toContain("予定なし");
+    const retry = elements(tree).find((node) => typeof node.props.retry === "function")!;
+    expect(retry.props.label).toBe("予定");
+    hooks.failTable = null;
+    (retry.props.retry as () => void)(); render(plannerView); await flush();
+    tree = render(plannerView);
+    expect(daySections(tree).length).toBeGreaterThan(27);
+  });
+
+  it("treats a failed venue list as a load failure instead of saving without venue details", async () => {
+    hooks.failTable = "venues";
+    render(plannerView); await flush();
+    render(plannerView); await flush();
+    expect(daySections(render(plannerView))).toHaveLength(0);
+  });
+
+  it("keeps the middle-long menu unavailable when the month's sheet was not read", async () => {
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+    hooks.readSchedules = [{ id: "schedule-1", schedule_date: date, target_blocks: [] }];
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ rows: [], loadedMonths: [] })));
+    render(plannerView); await flush();
+    render(plannerView); await flush();
+    render(plannerView); await flush();
+    let tree = render(plannerView);
+    openDay(daySections(tree).find((node) => node.props["data-planning-day"] === date)!); tree = render(plannerView);
+    expect(elements(tree).some((node) => node.props.placeholder === "例: 400m×10（つなぎ200m）")).toBe(false);
+    expect(elements(tree).some((node) => node.props.label === "メニュー" && typeof node.props.retry === "function")).toBe(true);
+  });
+
+  it("stores input immediately so moving to another month right after typing keeps it", async () => {
+    let tree = await readyPlanner();
+    editNote(tree, "すぐ移動する"); tree = render(plannerView); await flush();
+    const next = elements(tree).find((node) => node.props["aria-label"] === "次の月")!;
+    (next.props.onClick as () => void)(); render(plannerView); await flush();
+    expect([...hooks.stored.values()].some((value) => value.includes("すぐ移動する"))).toBe(true);
+    const back = elements(render(plannerView)).find((node) => node.props["aria-label"] === "前の月")!;
+    (back.props.onClick as () => void)(); render(plannerView); await flush();
+    render(plannerView); await flush();
+    tree = render(plannerView);
+    for (const day of daySections(tree).slice(0, 1)) openDay(day);
+    tree = render(plannerView);
+    expect(elements(tree).find((node) => node.props.placeholder === "例: 集合方法、持ち物")?.props.value).toBe("すぐ移動する");
+    expect(currentDraft().dirty).toBe(true);
+  });
+
+  it("drops the saved row from the device draft so it is not restored over later changes", async () => {
+    const tree = await readyPlanner();
+    editNote(tree, "保存する", 0); editNote(tree, "保存できない", 1); render(plannerView); await flush();
+    hooks.writes.push({ data: { id: "saved-1", target_blocks: [] }, error: null }, { data: null, error: { code: "42501" } });
+    await currentDraft().onSave(); render(plannerView); await flush();
+    const stored = [...hooks.stored.values()].join("");
+    expect(stored).toContain("保存できない");
+    expect(stored).not.toContain("保存する\"");
+  });
+
+  it("keeps an uncertain row marked as unknown so reopening does not resend it", async () => {
+    let tree = await readyPlanner();
+    editNote(tree, "結果不明の入力"); render(plannerView); await flush();
+    hooks.writes.push({ data: null, error: { code: "" } });
+    await currentDraft().onSave(); render(plannerView); await flush();
+    const stored = JSON.parse([...hooks.stored.values()][0]);
+    expect(stored.unknown).toHaveLength(1);
+    // Reopen: the row comes back as unknown and is not part of the next save.
+    hooks.slots = []; hooks.dependencies = []; hooks.effects = []; hooks.insert.mockReset();
+    tree = await readyPlanner();
+    expect(elements(tree).some((node) => node.props.state === "unknown")).toBe(true);
+    await currentDraft().onSave();
+    expect(hooks.insert).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 // 練習予定と出欠の取得。
 
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { viewerCompetitionBlocks } from "@/lib/constants";
 import { jstToday } from "@/lib/date";
 import { normalizeScheduleRow } from "@/lib/query-normalize";
@@ -109,12 +110,16 @@ export async function getAttendanceSchedules(
 export async function getAttendancesForSchedules(scheduleIds: string[]) {
   if (scheduleIds.length === 0) return [];
   const supabase = await createClient();
-  const { data, error } = await supabase
+  // 複数日の予定は日ごとに1人1行あるので、数件の予定でも1,000行（1回の上限）を超えうる。
+  const data = await fetchAllPages((from, to) => supabase
     .from("attendances")
     .select("schedule_id, attend_date, user_id, status, is_late, late_note, absence_note, profile:profiles!user_id(id, display_name, avatar_url, blocks, grade)")
-    .in("schedule_id", scheduleIds);
-  if (error) throw new Error("Failed to load attendances: " + error.message);
-  return (data ?? []).flatMap((row) => {
+    .in("schedule_id", scheduleIds)
+    .order("id")
+    .range(from, to)).catch((error: { message?: string }) => {
+    throw new Error("Failed to load attendances: " + (error?.message ?? String(error)));
+  });
+  return data.flatMap((row) => {
     if (row.status !== "present" && row.status !== "absent") return [];
     return [{
       ...row,

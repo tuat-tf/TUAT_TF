@@ -22,6 +22,7 @@ import { clearPostDraft, listPostDrafts, readPostDraft, type PostDraft } from "@
 import { isRecordHashtagField } from "@/lib/hashtags";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { RefreshStatus } from "@/components/ui/refresh-status";
 import { FormModalFooter, useFormDraft } from "@/components/ui/form-modal";
 import { useToast } from "@/components/ui/toast";
 import { CONDITIONS, CONDITION_ORDER } from "@/lib/constants";
@@ -147,6 +148,7 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
   /** その下書きを残した時刻。これより後に保存された記録があれば、下書きのほうが古い。 */
   const restoredSavedAtRef = useRef(restored?.savedAt ?? 0);
   const [reloadKey, setReloadKey] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [draftId] = useState(() => record?.id ?? crypto.randomUUID());
@@ -257,11 +259,12 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
       .select("record_fields")
       .eq("id", userId)
       .maybeSingle()
-      .then(({ data }) => {
-        const fields = recordFieldsFromJson(data?.record_fields ?? null);
-        setConfiguredFields(fields);
-      });
-  }, [userId, recordFields]);
+      .then(({ data, error: fieldsError }) => {
+        // 読めなかったときに項目を空にすると、入力欄が消えたように見える。失敗として案内する。
+        if (fieldsError) { setLoadFailed(true); return; }
+        setConfiguredFields(recordFieldsFromJson(data?.record_fields ?? null));
+      }, () => setLoadFailed(true));
+  }, [userId, recordFields, reloadKey]);
 
   // 練習記録は1日1件（1日1記録ルール）。新規作成モードで日付を選ぶたび、その日の記録が
   // 既にあれば「新規作成」ではなく実質的な編集としてフォームへ読み込む（未入力に見える状態で
@@ -280,8 +283,11 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
       .order("created_at", { ascending: true })
       .limit(1)
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error: readError }) => {
         if (!active) return;
+        // 取得できなかった日を「記録なし」として新規入力の画面にしない。
+        if (readError) { setLoadFailed(true); return; }
+        setLoadFailed(false);
         const found = data as PracticeRecord | null;
         keepFocusedInPlace();
         setLoadedDate(date);
@@ -328,7 +334,7 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
         applyFieldSet();
         formRecordIdRef.current = found?.id ?? null;
         setBaselineSnapshot(serializeRecordDraft(nextDraft));
-      });
+      }, () => { if (active) setLoadFailed(true); });
     return () => {
       active = false;
     };
@@ -526,6 +532,11 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
                 {format(parseISO(draftDate), "M/d")}
               </button>
             ))}
+          </div>
+        )}
+        {loadFailed && (
+          <div className="mt-2">
+            <RefreshStatus failed busy={false} hasData={false} label="この日の記録" retry={() => { setLoadFailed(false); setReloadKey((key) => key + 1); }} />
           </div>
         )}
         {!editing && hasExistingSameDay && (

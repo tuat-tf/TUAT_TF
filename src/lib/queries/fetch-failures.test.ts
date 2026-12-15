@@ -59,7 +59,6 @@ const lists = [
   ["threads", () => notes.getThreadsByFolder("folder"), []],
   ["thread_posts", () => notes.getThreadPosts("thread"), []],
   ["note_articles", () => notes.getNoteArticles("folder"), []],
-  ["notices", () => notices.getNotices("me"), []],
   ["notifications", () => notices.getPersonalNotifications("me"), []],
   ["venues", () => getAllVenues(), []],
   ["profiles", () => members.getMembersList(), []],
@@ -111,11 +110,10 @@ it("does not turn an unread-count failure into zero", async () => {
   expect(await notices.getUnreadNotificationCount("me")).toBe(0);
 });
 
-it.each(["notices", "notice_dismissals", "notice_reactions"])("home notices reject a failed %s branch", async (table) => {
-  results[table] = { data: null, error: unavailable };
+it("home notices reject a failed query", async () => {
+  results.get_home_notices = { data: null, error: unavailable };
   await expect(notices.getHomeNotices("me")).rejects.toEqual(unavailable);
-  expect(calls).toEqual(expect.arrayContaining(["notices", "notice_dismissals", "notice_reactions"]));
-  results[table] = { data: [], error: null };
+  results.get_home_notices = { data: [], error: null };
   expect(await notices.getHomeNotices("me")).toEqual([]);
 });
 
@@ -142,9 +140,10 @@ it("rejects a failed poll lookup instead of dropping existing article polls", as
   results.note_articles = { data: [{ id: "article", author: { id: "me", display_name: "Member", blocks: [] } }], error: null };
   results.get_note_poll_options = { data: null, error: unavailable };
   await expect(notes.getNoteArticles("folder")).rejects.toEqual(unavailable);
-  results.get_note_poll_options = { data: [{ article_id: "article", options: [{ id: "option", votes: 2 }] }], error: null };
+  const option = { id: "option", article_id: "article", text: "A", created_by: "me", sort_order: 0, vote_count: 2, voted_by_me: false, voters: [] };
+  results.get_note_poll_options = { data: [{ article_id: "article", options: [option, { id: "broken" }] }], error: null };
   const [article] = await notes.getNoteArticles("folder");
-  expect(article.pollOptions).toEqual([{ id: "option", votes: 2 }]);
+  expect(article.pollOptions).toEqual([option]);
 });
 
 it("home competition failure is not an unconfigured countdown or zero goals", async () => {
