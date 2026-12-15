@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ result: { data: [] as unknown, error: null as unknown }, calls: [] as unknown[][] }));
+const db = vi.hoisted(() => ({ result: { data: [] as unknown, error: null as unknown }, queue: [] as { data: unknown; error: unknown }[], calls: [] as unknown[][] }));
 vi.mock("@/lib/supabase/auth", () => ({ getCurrentUserId: async () => "user-1" }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({
       for (const method of ["update", "delete", "eq", "lte", "select"]) {
         chain[method] = (...args: unknown[]) => { db.calls.push([method, ...args]); return chain; };
       }
-      chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve(db.result).then(resolve);
+      chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve(db.queue.shift() ?? db.result).then(resolve);
       return chain;
     },
   }),
@@ -18,7 +18,7 @@ vi.mock("@/lib/supabase/server", () => ({
 import { deleteNotification, markNotificationAsRead, markNotificationsReadThrough } from "./actions";
 
 const id = "00000000-0000-4000-8000-000000000001";
-beforeEach(() => { db.calls = []; db.result = { data: [{ id }], error: null }; });
+beforeEach(() => { db.calls = []; db.queue = []; db.result = { data: [{ id }], error: null }; });
 
 describe("notification actions", () => {
   it("reports a rejected delete instead of claiming success", async () => {
@@ -30,6 +30,15 @@ describe("notification actions", () => {
     await expect(deleteNotification(id)).resolves.toEqual({ ok: true });
     db.result = { data: [], error: null };
     await expect(deleteNotification(id)).resolves.toEqual({ ok: true, notFound: true });
+  });
+
+  it("does not report success when nothing was deleted but the notification remains or cannot be checked", async () => {
+    // 削除は0件、読み直すと残っている
+    db.queue = [{ data: [], error: null }, { data: [{ id }], error: null }];
+    await expect(deleteNotification(id)).resolves.toEqual({ ok: false, remains: true });
+    // 削除は0件、読み直しも失敗
+    db.queue = [{ data: [], error: null }, { data: null, error: { message: "timeout" } }];
+    await expect(deleteNotification(id)).resolves.toEqual({ ok: false });
   });
 
   it("limits every change to the signed-in user's own rows", async () => {

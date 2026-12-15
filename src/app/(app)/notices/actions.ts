@@ -7,8 +7,9 @@ import { getCurrentUserId } from "@/lib/supabase/auth";
  * 通知の既読・削除。DBの結果を確かめて返す（拒否や通信失敗を成功として扱わない）。
  * - ok: 反映できた。既に既読・既に削除済みのような正当な0件もここに入る（notFound で区別）。
  * - failed: DBが拒否した、または結果を確かめられなかった。画面は元の状態に戻す。
+ *   remains: 削除できず、通知がまだ残っていると確かめた。
  */
-export type NotificationActionResult = { ok: true; notFound?: boolean } | { ok: false };
+export type NotificationActionResult = { ok: true; notFound?: boolean } | { ok: false; remains?: boolean };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function isIsoTimestamp(value: unknown): value is string {
@@ -54,6 +55,9 @@ export async function deleteNotification(id: string): Promise<NotificationAction
     .eq("user_id", userId)
     .select("id");
   if (error || !data) return { ok: false };
-  // 0件は、別の端末で既に消した通知。自分の通知以外はRLSで見えないので、一覧から外してよい。
-  return data.length ? { ok: true } : { ok: true, notFound: true };
+  if (data.length) return { ok: true };
+  // 0件: 既に消えたのか、残っているのに消せなかったのかを、本人の通知を読み直して分ける。
+  const check = await supabase.from("notifications").select("id").eq("id", id).eq("user_id", userId);
+  if (check.error || !check.data) return { ok: false };
+  return check.data.length ? { ok: false, remains: true } : { ok: true, notFound: true };
 }

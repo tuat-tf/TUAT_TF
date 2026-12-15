@@ -49,10 +49,11 @@ vi.mock("@/lib/supabase/client", () => ({
     auth: { getUser: hooks.getUser },
     from(table: string) {
       const chain = {
-        select: () => chain, gte: () => chain, lt: () => chain, order: () => chain, eq: () => chain, in: () => chain,
+        select: () => chain, gte: () => chain, lt: () => chain, order: () => chain, eq: () => chain, in: () => chain, is: () => chain, filter: () => chain,
         insert: (value: unknown) => { hooks.insert(value); return chain; },
         update: (value: unknown) => { hooks.update(value); return chain; },
         single: () => Promise.resolve(hooks.writes.shift() ?? { data: { id: "schedule-1", target_blocks: [] }, error: null }),
+        maybeSingle: () => Promise.resolve(hooks.writes.shift() ?? { data: { id: "schedule-1", target_blocks: [] }, error: null }),
         then: (resolve: (value: unknown) => unknown) => Promise.resolve(hooks.failTable === table ? { data: null, error: { message: "network" } } : { data: table === "practice_schedules" ? hooks.readSchedules : table === "practice_menus" ? hooks.readMenus : table === "profiles" ? hooks.readMembers : [], error: null }).then(resolve),
       };
       return chain;

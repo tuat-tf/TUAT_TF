@@ -14,9 +14,9 @@ import { BLOCKS, EDITABLE_BLOCK_ORDER } from "@/lib/constants";
 import { MENU_DRAFT_VISIBILITY_DESCRIPTION } from "@/lib/menu-copy";
 import type { MiddleLongMenuSnapshot } from "@/lib/middle-long-menu-data";
 import {
-  blocksOf, dbMenuDrafts, hasMenuValue, hasScheduleValue, isScheduleSavable, markRestored, monthRange, needsSave,
+  baseOf, blocksOf, dbMenuDrafts, hasMenuValue, menuDraftOf, hasScheduleValue, isScheduleSavable, markRestored, monthRange, needsSave,
   persistDrafts, readStoredDrafts, restoreDrafts, SCOPE_LABELS, scheduleDraftOf, schedulesForScope, scopeOf,
-  sheetMenuDrafts, stateKey, type MenuDraft, type RowKind, type RowState, type ScheduleDraft, type ScheduleScope,
+  sheetMenuDrafts, stateKey, withBase, type MenuDraft, type RowKind, type RowState, type ScheduleDraft, type ScheduleScope,
 } from "@/lib/monthly-planning";
 import { monthlyPlanningDraftKey } from "@/lib/monthly-planning-draft";
 import { savePlanningBatch } from "@/lib/monthly-planning-save";
@@ -70,6 +70,9 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
   const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, ScheduleDraft>>({});
   const [menuDrafts, setMenuDrafts] = useState<Record<string, MenuDraft>>({});
   const [rowStates, setRowStates] = useState<Record<string, RowState>>({});
+  /** 読み込んだ値と食い違って反映しなかった端末の入力。本人が「置き換える」か「破棄」を選ぶまで保存しない。 */
+  const [scheduleConflicts, setScheduleConflicts] = useState<Record<string, ScheduleDraft>>({});
+  const [menuConflicts, setMenuConflicts] = useState<Record<string, MenuDraft>>({});
   const [savingAll, setSavingAll] = useState(false);
   const [uncertainSave, setUncertainSave] = useState(false);
   const [showActiveOnly, setShowActiveOnly] = useState(false);
@@ -132,8 +135,9 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
       const rows = schedulesForScope(scheduleResult.data as PracticeSchedule[], scheduleScope);
       const server = Object.fromEntries(rows.map((row) => [row.schedule_date, scheduleDraftOf(row)]));
       const stored = readStoredDrafts<ScheduleDraft>(localStorage, storedKey, "schedules");
-      const { drafts, restoredDates } = restoreDrafts(server, stored.drafts);
+      const { drafts, restoredDates, conflicts } = restoreDrafts(server, stored.drafts, stored.conflicts);
       setLoadedSchedules(rows);
+      setScheduleConflicts(conflicts);
       setSchedules(Object.fromEntries(rows.map((row) => [row.schedule_date, row])));
       setScheduleDrafts(drafts);
       setRowStates(markRestored("schedule", restoredDates, stored.unknownDates));
@@ -170,8 +174,9 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
       if (!active) return;
       if (!server) { setMenuLoaded({ key: request, status: "error" }); return; }
       const stored = readStoredDrafts<MenuDraft>(localStorage, storedKey, "menus");
-      const { drafts, restoredDates } = restoreDrafts(server, stored.drafts);
+      const { drafts, restoredDates, conflicts } = restoreDrafts(server, stored.drafts, stored.conflicts);
       setMenuDrafts(drafts);
+      setMenuConflicts(conflicts);
       setRowStates(markRestored("menu", restoredDates, stored.unknownDates));
       if (sheetBackedCommonMenu) {
         setExpandedDates(Object.entries(server).filter(([, draft]) => !!(draft.pace || draft.remark || draft.supplement)).map(([date]) => date));
@@ -185,12 +190,12 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
   // 読み込みが済んだ宛先の分だけ書く。読み込み前に書くと、まだ画面にない下書きを消してしまう。
   useEffect(() => {
     let ok = true;
-    if (scheduleStatus === "ready" && scheduleDraftKey) ok = persistDrafts(localStorage, scheduleDraftKey, "schedule", scheduleDrafts, rowStates) && ok;
-    if (canMenu && menuStatus === "ready" && menuDraftKey) ok = persistDrafts(localStorage, menuDraftKey, "menu", menuDrafts, rowStates) && ok;
+    if (scheduleStatus === "ready" && scheduleDraftKey) ok = persistDrafts(localStorage, scheduleDraftKey, "schedule", scheduleDrafts, rowStates, scheduleConflicts) && ok;
+    if (canMenu && menuStatus === "ready" && menuDraftKey) ok = persistDrafts(localStorage, menuDraftKey, "menu", menuDrafts, rowStates, menuConflicts) && ok;
     // 端末（外部）へ書いた結果を画面へ反映する。結果が変わったときだけ更新するので連鎖しない。
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (ok === storageFailed) setStorageFailed(!ok);
-  }, [canMenu, menuDraftKey, menuDrafts, menuStatus, rowStates, scheduleDraftKey, scheduleDrafts, scheduleStatus, storageFailed]);
+  }, [canMenu, menuConflicts, menuDraftKey, menuDrafts, menuStatus, rowStates, scheduleConflicts, scheduleDraftKey, scheduleDrafts, scheduleStatus, storageFailed]);
 
   function removeStoredDrafts() {
     try {
@@ -200,13 +205,14 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
   }
   /** メニューの宛先（ブロック・個人指定）を変える。今の宛先の下書きは入力のたびに残してあるので、画面から外すだけ。 */
   function switchMenuTarget(apply: () => void) {
-    setMenuDrafts({});
+    setMenuDrafts({}); setMenuConflicts({});
     setRowStates((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith("menu:"))));
     setMenuSeq((seq) => seq + 1);
     apply();
   }
   function resetList() {
     setSchedules({}); setLoadedSchedules([]); setScheduleDrafts({}); setMenuDrafts({}); setRowStates({}); setError(null);
+    setScheduleConflicts({}); setMenuConflicts({});
     setScheduleSeq((seq) => seq + 1);
   }
   function moveMonth(delta: number) {
@@ -226,8 +232,8 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
     setMenuSeq((seq) => seq + 1);
   }
   function setRowState(kind: RowKind, date: string, state: RowState) { setRowStates((current) => ({ ...current, [stateKey(kind, date)]: state })); }
-  function updateSchedule(date: string, patch: Partial<ScheduleDraft>) { setScheduleDrafts((current) => ({ ...current, [date]: { id: current[date]?.id, time: current[date]?.time ?? "", venue: current[date]?.venue ?? "", note: current[date]?.note ?? "", scope: current[date]?.scope, ...patch } })); setRowState("schedule", date, "dirty"); }
-  function updateMenu(date: string, patch: Partial<MenuDraft>) { setMenuDrafts((current) => ({ ...current, [date]: { id: current[date]?.id, content: current[date]?.content ?? "", pace: current[date]?.pace ?? "", remark: current[date]?.remark ?? "", supplement: current[date]?.supplement ?? "", ...patch } })); setRowState("menu", date, "dirty"); }
+  function updateSchedule(date: string, patch: Partial<ScheduleDraft>) { setScheduleDrafts((current) => ({ ...current, [date]: { id: current[date]?.id, base: current[date]?.base ?? "", time: current[date]?.time ?? "", venue: current[date]?.venue ?? "", note: current[date]?.note ?? "", scope: current[date]?.scope, ...patch } })); setRowState("schedule", date, "dirty"); }
+  function updateMenu(date: string, patch: Partial<MenuDraft>) { setMenuDrafts((current) => ({ ...current, [date]: { id: current[date]?.id, base: current[date]?.base ?? "", content: current[date]?.content ?? "", pace: current[date]?.pace ?? "", remark: current[date]?.remark ?? "", supplement: current[date]?.supplement ?? "", ...patch } })); setRowState("menu", date, "dirty"); }
 
   async function saveSchedule(date: string, userId: string): Promise<PracticeSchedule | null> {
     const draft = scheduleDrafts[date]; if (!isScheduleSavable(draft)) return schedules[date] ?? null;
@@ -235,19 +241,22 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
     setRowState("schedule", date, "saving");
     const supabase = createClient();
     const scope = draft.scope ?? scheduleScope;
-    // 対象を付け替えるときは、移動先に同じ日の予定が既にないか確かめる（同じ対象の重複を作らない）。
-    if (draft.id && scope !== scopeOf(schedules[date]?.target_blocks ?? [])) {
+    const loaded = draft.id ? schedules[date] : undefined;
+    // 新規作成と対象の付け替えでは、その日の予定を読み直す。移動先・新規の対象に予定が既にあれば重複を作らない。
+    if (!draft.id || scope !== scopeOf(loaded?.target_blocks ?? [])) {
       const check = await supabase
         .from("practice_schedules")
-        .select("id,target_blocks")
+        .select("*")
         .eq("schedule_date", date)
         .then((result) => result, () => ({ data: null, error: true }));
       if (check.error || !check.data) {
-        setError("移動先の予定を確認できませんでした。もう一度お試しください");
+        setError("その日の予定を確認できませんでした。もう一度お試しください");
         setRowState("schedule", date, "error");
         return null;
       }
-      if (check.data.some((row) => row.id !== draft.id && scopeOf(row.target_blocks as Block[]) === scope)) {
+      const existing = (check.data as PracticeSchedule[]).find((row) => row.schedule_date === date && row.id !== draft.id && scopeOf(row.target_blocks) === scope);
+      if (existing && !draft.id) { holdScheduleConflict(date, draft, schedulesForScope([existing], scheduleScope)[0]); return null; }
+      if (existing) {
         setError(`${date} には移動先の対象の予定が既にあります。先にそちらを整理してください。`);
         setRowState("schedule", date, "error");
         return null;
@@ -255,16 +264,68 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
     }
     // 種類（大会・行事など）は新規作成のときだけ決める。既存の予定の時間や場所を直しても種類は変えない。
     const payload = { schedule_date: date, meeting_time: draft.time || null, venue_name: draft.venue || null, ...venueDetails(venues, draft.venue || null), note: draft.note || null, target_blocks: blocksOf(scope) };
-    const result = draft.id
-      ? await supabase.from("practice_schedules").update(payload).eq("id", draft.id).select("*").single()
-      : await supabase.from("practice_schedules").insert({ ...payload, schedule_type: "practice", created_by: userId }).select("*").single();
-    if ((result.error && !result.error.code) || (!result.error && !result.data)) throw new Error("Schedule save result unknown");
+    // 読み込んだ予定が手元にない既存IDは、新規作成にも更新にも進めない。
+    if (draft.id && !loaded) { holdScheduleConflict(date, draft, null); return null; }
+    let result;
+    if (draft.id && loaded) {
+      // 読み込んだときの値のままの場合だけ更新する（他の人が先に直した予定を上書きしない）。
+      let update = supabase.from("practice_schedules").update(payload).eq("id", draft.id).filter("target_blocks", "eq", `{${loaded.target_blocks.join(",")}}`);
+      for (const column of ["meeting_time", "venue_name", "location", "note"] as const) {
+        const value = loaded[column];
+        update = value === null ? update.is(column, null) : update.eq(column, value);
+      }
+      result = await update.select("*").maybeSingle();
+    } else {
+      result = await supabase.from("practice_schedules").insert({ ...payload, schedule_type: "practice", created_by: userId }).select("*").maybeSingle();
+    }
+    if (result.error && !result.error.code) throw new Error("Schedule save result unknown");
     if (result.error) { setRowState("schedule", date, "error"); return null; }
+    if (!result.data) {
+      if (!draft.id) throw new Error("Schedule save result unknown");
+      // 0件: 更新されていない。今の予定を読み直し、他の人の更新・削除か、権限で拒否されたかを分ける。
+      const fresh = await supabase.from("practice_schedules").select("*").eq("id", draft.id).maybeSingle().then((value) => value, () => ({ data: null, error: true }));
+      if (fresh.error) { setError("保存できませんでした。予定の今の状態を確認できません。もう一度お試しください"); setRowState("schedule", date, "error"); return null; }
+      const row = fresh.data as PracticeSchedule | null;
+      if (row && baseOf(scheduleDraftOf(row)) === baseOf(scheduleDraftOf(loaded ?? row))) { setRowState("schedule", date, "error"); return null; }
+      holdScheduleConflict(date, draft, row && schedulesForScope([row], scheduleScope)[0]);
+      return null;
+    }
     const saved = result.data as PracticeSchedule;
     setSchedules((current) => ({ ...current, [date]: saved }));
-    setScheduleDrafts((current) => ({ ...current, [date]: { ...current[date], id: saved.id, scope: scopeOf(saved.target_blocks) } }));
+    setScheduleDrafts((current) => ({ ...current, [date]: { ...current[date], id: saved.id, scope: scopeOf(saved.target_blocks), base: baseOf(scheduleDraftOf(saved)) } }));
     setRowState("schedule", date, "saved");
     return saved;
+  }
+
+  /** 保存しようとした入力が、今の予定と食い違った。入力は保留して残し、画面は今の予定に合わせる。 */
+  function holdScheduleConflict(date: string, draft: ScheduleDraft, current: PracticeSchedule | null | undefined) {
+    setScheduleConflicts((conflicts) => ({ ...conflicts, [date]: draft }));
+    setSchedules((rows) => { const next = { ...rows }; if (current) next[date] = current; else delete next[date]; return next; });
+    setScheduleDrafts((drafts) => { const next = { ...drafts }; if (current) next[date] = scheduleDraftOf(current); else delete next[date]; return next; });
+    setRowStates((states) => { const next = { ...states }; delete next[stateKey("schedule", date)]; return next; });
+    setError("他の人が先に変更した予定があります。「要確認」の行を確かめてください。");
+  }
+  function holdMenuConflict(date: string, draft: MenuDraft, current: MenuDraft | null) {
+    setMenuConflicts((conflicts) => ({ ...conflicts, [date]: draft }));
+    setMenuDrafts((drafts) => { const next = { ...drafts }; if (current) next[date] = current; else delete next[date]; return next; });
+    setRowStates((states) => { const next = { ...states }; delete next[stateKey("menu", date)]; return next; });
+    setError("他の人が先に変更したメニューがあります。「要確認」の行を確かめてください。");
+  }
+  /** 保留した入力を、今の値の上に未保存として載せる（本人が選んだときだけ）。 */
+  function adoptConflict(kind: RowKind, date: string) {
+    if (kind === "schedule") {
+      const draft = scheduleConflicts[date];
+      setScheduleDrafts((current) => ({ ...current, [date]: { ...draft, id: current[date]?.id, base: current[date]?.base ?? "" } }));
+    } else {
+      const draft = menuConflicts[date];
+      setMenuDrafts((current) => ({ ...current, [date]: { ...draft, id: current[date]?.id, base: current[date]?.base ?? "" } }));
+    }
+    discardConflict(kind, date);
+    setRowState(kind, date, "dirty");
+  }
+  function discardConflict(kind: RowKind, date: string) {
+    const drop = <T,>(current: Record<string, T>) => { const next = { ...current }; delete next[date]; return next; };
+    if (kind === "schedule") setScheduleConflicts(drop); else setMenuConflicts(drop);
   }
 
   async function ensureSchedule(date: string, userId: string): Promise<PracticeSchedule | null> {
@@ -289,6 +350,14 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
     const schedule = savedSchedule ?? await ensureSchedule(date, userId);
     if (!schedule) { setRowState("menu", date, "error"); return false; }
 
+    if (draft.id && !sheetBackedCommonMenu) {
+      // 読み込んだときから他の人が直した・消したメニューは上書きしない。
+      const fresh = await createClient().from("practice_menus").select("id, content, pace, remark, supplement").eq("id", draft.id).maybeSingle().then((value) => value, () => ({ data: null, error: true }));
+      if (fresh.error) { setRowState("menu", date, "error"); return false; }
+      const current = fresh.data ? menuDraftOf(fresh.data as PracticeMenu) : null;
+      if (current?.base !== draft.base) { holdMenuConflict(date, draft, current); return false; }
+    }
+
     if (sheetBackedCommonMenu) {
       const response = await fetch("/api/middle-long-menus", {
         method: "POST",
@@ -300,6 +369,7 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
         setRowState("menu", date, "error");
         return false;
       }
+      setMenuDrafts((current) => ({ ...current, [date]: withBase({ ...draft, base: undefined }) }));
       setRowState("menu", date, "saved");
       return true;
     }
@@ -317,7 +387,8 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
     });
     if ((saveError && !saveError.code) || (!saveError && typeof data !== "string")) throw new Error("Menu save result unknown");
     if (saveError) { setRowState("menu", date, "error"); return false; }
-    setMenuDrafts((current) => ({ ...current, [date]: { ...current[date], id: data } }));
+    const supplement = targetIds.length === 0 ? draft.supplement.trim() : "";
+    setMenuDrafts((current) => ({ ...current, [date]: menuDraftOf({ id: data, content: draft.content.trim(), pace: draft.pace.trim(), remark: draft.remark.trim(), supplement }) }));
     setRowState("menu", date, "saved");
     return true;
   }
@@ -373,7 +444,8 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
   });
   const dirtyCount = Object.values(rowStates).filter(needsSave).length;
   // 結果不明の行も、画面を閉じる前の確認の対象にする（保存の対象にはしない）。
-  const hasDirtyChanges = dirtyCount > 0 || Object.values(rowStates).includes("unknown");
+  const conflictCount = Object.keys(scheduleConflicts).length + Object.keys(menuConflicts).length;
+  const hasDirtyChanges = dirtyCount > 0 || conflictCount > 0 || Object.values(rowStates).includes("unknown");
   useEffect(() => { onDirtyChange?.(hasDirtyChanges); }, [hasDirtyChanges, onDirtyChange]);
   useImperativeHandle(ref, () => ({ save: saveAll }));
   const saveBatch = saveAll;
@@ -449,15 +521,27 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
         const menuReady = !!schedules[date] || hasScheduleValue(draft);
         const venueLabel = draft?.venue ? venues.find((venue) => venue.name === draft.venue)?.short || draft.venue : "";
         const summary = [draft?.time, venueLabel].filter(Boolean).join("・");
-        return <section key={date} data-planning-day={date} className={`rounded-xl border bg-card ${state === "error" || state === "unknown" ? "border-danger" : "border-separator"}`}>
+        const conflicts = [
+          scheduleConflicts[date] && { kind: "schedule" as const, label: "予定", text: [scheduleConflicts[date].time, scheduleConflicts[date].venue, scheduleConflicts[date].note].filter(Boolean).join("・") },
+          menuConflicts[date] && { kind: "menu" as const, label: "メニュー", text: [menuConflicts[date].content, menuConflicts[date].pace, menuConflicts[date].remark, menuConflicts[date].supplement].filter((value) => value.trim()).join("・") },
+        ].filter((item) => !!item);
+        return <section key={date} data-planning-day={date} className={`rounded-xl border bg-card ${state === "error" || state === "unknown" ? "border-danger" : conflicts.length ? "border-warning" : "border-separator"}`}>
           <button type="button" data-ui-disclosure aria-expanded={open} onClick={() => toggleOpen(date)} className="flex min-h-12 w-full items-center gap-2 px-3 py-2 text-left">
             <strong className={`min-w-[5.75rem] shrink-0 whitespace-nowrap text-sm tabular-nums ${date === today ? "text-accent" : ""}`}>{month}/{day}（{weekday}）</strong>
             <span className={`min-w-0 flex-1 truncate text-xs ${summary ? "text-ink" : "text-muted"}`}>{summary || (menuReady ? "予定あり" : "予定なし")}</span>
             {canMenu && menuStatus === "ready" && hasMenuValue(menuDrafts[date]) && <span className="shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-2xs font-semibold text-accent">メニュー</span>}
-            <RowStatus state={state} />
+            {state ? <RowStatus state={state} /> : conflicts.length ? <span className="ml-auto text-xs font-semibold text-warning">要確認</span> : null}
             <ChevronDown size={16} aria-hidden="true" className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
           </button>
           {open && <div className="space-y-4 border-t border-separator p-3">
+            {conflicts.map((item) => <div key={item.kind} className="space-y-2 rounded-xl border border-warning/40 bg-warning/5 p-3 text-xs">
+              <p>この端末に残っていた{item.label}の入力は、今の{item.label}と食い違うため反映していません（他の人の変更・削除、または別の{item.label}の入力です）。</p>
+              <p className="whitespace-pre-wrap break-words text-muted">{item.text || "（空欄）"}</p>
+              <div className="flex gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => adoptConflict(item.kind, date)}>この入力で書き直す</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => discardConflict(item.kind, date)}>破棄</Button>
+              </div>
+            </div>)}
             {canSchedule ? (
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">

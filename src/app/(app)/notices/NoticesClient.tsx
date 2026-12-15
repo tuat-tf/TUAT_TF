@@ -59,10 +59,11 @@ export function NoticesClient({
   // 一覧内の未読強調はサーバーから受け取った初期状態のまま残すので、
   // どれが新着だったかはこの画面を開いているあいだ分かる。
   // 既読にするのは読み込んだ通知まで。開いたあとに届いた通知はベルに残す。
+  // 読み込んだ分（最新50件）が全部既読でも、それより古い未読がベルに残っていることがあるので毎回送る。
   const newestNotificationAt = notifications[0]?.created_at ?? null;
   const [readThrough, setReadThrough] = useState<string | null>(null);
   useEffect(() => {
-    if (!newestNotificationAt || !notifications.some((notification) => !notification.is_read)) return;
+    if (!newestNotificationAt) return;
     let active = true;
     void markNotificationsReadThrough(newestNotificationAt).then((result) => {
       if (!active || !result.ok) return;
@@ -70,7 +71,7 @@ export function NoticesClient({
       window.dispatchEvent(new Event(NOTIFICATIONS_READ_EVENT));
     }, () => {});
     return () => { active = false; };
-  }, [newestNotificationAt, notifications]);
+  }, [newestNotificationAt]);
   const tokens = useMemo(() => noticeSearchTokens(query), [query]);
   const activeFilterCount = noticeFilterCount(filters);
   const hasConditions = tokens.length > 0 || activeFilterCount > 0;
@@ -82,6 +83,9 @@ export function NoticesClient({
   const [request, setRequest] = useState<NoticeRequestState | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const requestSeq = useRef(0);
+  /** 追加読み込みの応答が届いたときの条件。条件が変わっていたら、その応答は使わない。 */
+  const searchKeyRef = useRef(searchKey);
+  useEffect(() => { searchKeyRef.current = searchKey; }, [searchKey]);
   // 条件なしはサーバーで読んだ最初のページを使う。再読み込みで最初のページが変わったら、
   // 読み込んだ続きや検索結果は捨てて読み直す。
   const current: NoticeListState | null =
@@ -119,6 +123,7 @@ export function NoticesClient({
     const fail = () => setRequest((prev) => (prev?.key === base.key ? { key: base.key, status: "error", more: true } : prev));
     setRequest({ key: base.key, status: "loading", more: true });
     searchNoticesAction({ ...searchInput, cursor }).then((result) => {
+      if (searchKeyRef.current !== base.key) return;
       if (!result.ok) return fail();
       setList((prev) => {
         const from = prev && prev.key === base.key && prev.source === base.source ? prev : base;
@@ -270,7 +275,8 @@ export function NoticesClient({
       )}
 
       <div className="px-4 space-y-3 pb-8">
-        {tab === "notice" && linked && !shownNotices.some((notice) => notice.id === linked.id) && (
+        {/* 通知から開いたお知らせは、検索・絞り込みをしていないときだけ出す（条件外のカードと0件表示を並べない）。 */}
+        {tab === "notice" && !hasConditions && linked && !shownNotices.some((notice) => notice.id === linked.id) && (
           linked.status === "ready" ? (
             <NoticeCard
               notice={linked.notice}

@@ -7,14 +7,16 @@ import type { Block, PracticeMenu, PracticeSchedule } from "@/types";
 export type ScheduleScope = "all" | "middle_long" | "short";
 export type ScheduleDraft = {
   id?: string;
+  /** 書き始めた時点の読み込み値（baseOf）。空文字は新規。別の予定・他人の更新に入力を載せないために使う。 */
+  base?: string;
   time: string;
   venue: string;
   note: string;
   /** この予定を出す対象。取り違えたときはここで全体・中長距離・短距離を付け替える */
   scope?: ScheduleScope;
 };
-export type MenuDraft = { id?: string; content: string; pace: string; remark: string; supplement: string };
-/** unknown: 送ったが結果を確かめられなかった行。再送も下書き保存もしない。 */
+export type MenuDraft = { id?: string; base?: string; content: string; pace: string; remark: string; supplement: string };
+/** unknown: 送ったが結果を確かめられなかった行。端末には残すが、書き直すまで再送しない。 */
 export type RowState = "dirty" | "saving" | "saved" | "error" | "unknown";
 export type RowKind = "schedule" | "menu";
 
@@ -52,8 +54,20 @@ export function schedulesForScope(rows: PracticeSchedule[], scope: ScheduleScope
 }
 
 export function scheduleDraftOf(row: PracticeSchedule): ScheduleDraft {
-  return { id: row.id, time: row.meeting_time?.slice(0, 5) ?? "", venue: row.venue_name ?? row.location ?? "", note: row.note ?? "", scope: scopeOf(row.target_blocks) };
+  return withBase({ id: row.id, time: row.meeting_time?.slice(0, 5) ?? "", venue: row.venue_name ?? row.location ?? "", note: row.note ?? "", scope: scopeOf(row.target_blocks) });
 }
+
+export function menuDraftOf(menu: Pick<PracticeMenu, "id" | "content" | "pace" | "remark" | "supplement">): MenuDraft {
+  return withBase({ id: menu.id, content: menu.content ?? "", pace: menu.pace ?? "", remark: menu.remark ?? "", supplement: menu.supplement ?? "" });
+}
+
+/** 読み込んだ値（IDと内容）の指紋。なければ空文字（新規）。 */
+export function baseOf(draft?: { id?: string }): string {
+  if (!draft) return "";
+  const values = Object.entries(draft).filter(([key, value]) => key !== "id" && key !== "base" && value !== undefined).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([draft.id ?? null, values]);
+}
+export function withBase<T extends { id?: string; base?: string }>(draft: T): T { return { ...draft, base: baseOf(draft) }; }
 
 /** 月別スプレッドシートの行を予定の日付に当てる。対象月が読めていなければ null（メニューなしと区別する）。 */
 export function sheetMenuDrafts(snapshot: MiddleLongMenuSnapshot, schedules: PracticeSchedule[], month: number): Record<string, MenuDraft> | null {
@@ -64,7 +78,7 @@ export function sheetMenuDrafts(snapshot: MiddleLongMenuSnapshot, schedules: Pra
       item.sourceMonth === month &&
       (item.exactDate === schedule.schedule_date || (item.exactDate === null && item.monthDay === schedule.schedule_date.slice(5))),
     );
-    if (row) drafts[schedule.schedule_date] = { content: row.content, pace: row.pace, remark: row.remark, supplement: row.supplement };
+    if (row) drafts[schedule.schedule_date] = withBase<MenuDraft>({ content: row.content, pace: row.pace, remark: row.remark, supplement: row.supplement });
   }
   return drafts;
 }
@@ -79,47 +93,60 @@ export function dbMenuDrafts(menus: PracticeMenu[], schedules: PracticeSchedule[
     if ([...targets].sort().join(",") !== wanted) continue;
     const date = dateById.get(menu.schedule_id);
     if (!date) continue;
-    drafts[date] = { id: menu.id, content: menu.content ?? "", pace: menu.pace ?? "", remark: menu.remark ?? "", supplement: menu.supplement ?? "" };
+    drafts[date] = menuDraftOf(menu);
   }
   return drafts;
 }
 
 function sameDraft(a: object | undefined, b: object): boolean {
   if (!a) return false;
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter((key) => key !== "id"));
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter((key) => key !== "id" && key !== "base"));
   return [...keys].every((key) => (a as Record<string, unknown>)[key] === (b as Record<string, unknown>)[key]);
 }
 
 /**
  * 端末に残った未保存の入力を、読み込んだ値に重ねる。読み込んだ値と同じ入力は未保存として扱わない
- * （他の人が同じ内容に直した、または保存済みだった）。保存済みのIDは読み込んだ値を使う。
+ * （他の人が同じ内容に直した、または保存済みだった）。
+ * 書き始めた元の値（IDと内容）が今の値と違う入力は重ねない: 削除・再作成された別の予定、他の人の更新、
+ * 元の値が分からない旧形式の下書き。これらは conflicts として残し、本人が選ぶまで保存対象にしない。
  */
-export function restoreDrafts<T extends { id?: string }>(server: Record<string, T>, local: Record<string, T>) {
+export function restoreDrafts<T extends { id?: string; base?: string }>(server: Record<string, T>, local: Record<string, T>, storedConflicts: Record<string, T> = {}) {
   const restored: Record<string, T> = {};
+  const conflicts: Record<string, T> = {};
   for (const [date, draft] of Object.entries(local)) {
     if (!draft || typeof draft !== "object" || sameDraft(server[date], draft)) continue;
-    restored[date] = { ...draft, id: server[date]?.id ?? draft.id };
+    const current = baseOf(server[date]);
+    // 旧形式（base なし）は、新規入力で今も予定がない場合だけ元の値が分かる。
+    const base = draft.base ?? (!draft.id && !server[date] ? "" : undefined);
+    if (base === current) restored[date] = { ...draft, base: current };
+    else conflicts[date] = draft;
   }
-  return { drafts: { ...server, ...restored }, restoredDates: Object.keys(restored) };
+  for (const [date, draft] of Object.entries(storedConflicts)) {
+    if (draft && typeof draft === "object" && !conflicts[date] && !sameDraft(server[date], draft)) conflicts[date] = draft;
+  }
+  return { drafts: { ...server, ...restored }, restoredDates: Object.keys(restored), conflicts };
 }
 
-export function readStoredDrafts<T>(storage: Pick<Storage, "getItem">, key: string, field: "schedules" | "menus"): { drafts: Record<string, T>; unknownDates: string[] } {
+export function readStoredDrafts<T>(storage: Pick<Storage, "getItem">, key: string, field: "schedules" | "menus"): { drafts: Record<string, T>; unknownDates: string[]; conflicts: Record<string, T> } {
   try {
     const value = JSON.parse(storage.getItem(key) ?? "null") as Record<string, unknown> | null;
     const drafts = value?.[field];
     const unknown = value?.unknown;
+    const conflicts = value?.conflicts;
     return {
       drafts: drafts && typeof drafts === "object" ? drafts as Record<string, T> : {},
       unknownDates: Array.isArray(unknown) ? unknown.filter((date): date is string => typeof date === "string") : [],
+      conflicts: conflicts && typeof conflicts === "object" ? conflicts as Record<string, T> : {},
     };
   } catch {
-    return { drafts: {}, unknownDates: [] };
+    return { drafts: {}, unknownDates: [], conflicts: {} };
   }
 }
 
 /**
- * 未保存・保存失敗・結果不明の行だけを端末に残す。残す行がなければ消す（保存済みの古い下書きを復活させない）。
- * 結果不明の行は印を付けて残し、開き直したとき自動では保存対象にしない。書けなかった（容量不足など）ときは false。
+ * 未保存・送信中・保存失敗・結果不明の行と、食い違って保留した入力を端末に残す。残すものがなければ消す
+ * （保存済みの古い下書きを復活させない）。送信中・結果不明の行は印を付け、開き直したとき結果不明として出す
+ * （送信後にアプリを閉じても、自動では再送しない）。書けなかった（容量不足など）ときは false。
  */
 export function persistDrafts<T>(
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
@@ -127,12 +154,15 @@ export function persistDrafts<T>(
   kind: RowKind,
   drafts: Record<string, T>,
   states: Record<string, RowState>,
+  conflicts: Record<string, T> = {},
 ): boolean {
   const pending = pendingPlanningDrafts(drafts, states, kind);
-  const unknown = Object.keys(pending).filter((date) => states[stateKey(kind, date)] === "unknown");
+  const unknown = Object.keys(pending).filter((date) => ["saving", "unknown"].includes(states[stateKey(kind, date)] ?? ""));
+  const hasConflicts = Object.keys(conflicts).length > 0;
   try {
-    if (Object.keys(pending).length) storage.setItem(key, JSON.stringify({ [kind === "schedule" ? "schedules" : "menus"]: pending, ...(unknown.length ? { unknown } : {}) }));
-    else if (storage.getItem(key) !== null) storage.removeItem(key);
+    if (Object.keys(pending).length || hasConflicts) {
+      storage.setItem(key, JSON.stringify({ [kind === "schedule" ? "schedules" : "menus"]: pending, ...(unknown.length ? { unknown } : {}), ...(hasConflicts ? { conflicts } : {}) }));
+    } else if (storage.getItem(key) !== null) storage.removeItem(key);
     return true;
   } catch {
     return false;

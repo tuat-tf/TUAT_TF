@@ -27,6 +27,7 @@ import { FormModalFooter, useFormDraft } from "@/components/ui/form-modal";
 import { useToast } from "@/components/ui/toast";
 import { CONDITIONS, CONDITION_ORDER } from "@/lib/constants";
 import type { Condition, PracticeRecord, RecordFieldDef } from "@/types";
+import { recordDraftValues, recordSaveBlocker, serializeRecordDraft, valuesForDate, type RecordDraftValues, type RecordSaveValues } from "@/lib/record-form-state";
 
 /** write-through: 記録のメインがスプシの部員の保存を、その場でスプシへ反映する（タスク16） */
 async function pushRecordToSheet(recordId: string): Promise<{ ok: boolean; error?: string; unmapped?: string[] }> {
@@ -44,69 +45,6 @@ async function pushRecordToSheet(recordId: string): Promise<{ ok: boolean; error
   } catch {
     return { ok: false, error: "スプレッドシートに書き込めませんでした（通信エラー）" };
   }
-}
-
-const EMPTY: IntensityValues = { low: "", mid: "", high: "", speed: "" };
-
-const numStr = (n: number) => (n && n > 0 ? String(n) : "");
-type RecordDraftValues = {
-  date: string;
-  dist: IntensityValues;
-  actualDistance: string;
-  strides: string;
-  resultText: string;
-  strengthText: string;
-  menuText: string;
-  focusText: string;
-  memo: string;
-  condition: Condition | null;
-  customValues: Record<string, string>;
-};
-type RecordSaveValues = Pick<PracticeRecord, "recorded_date" | "dist_low" | "dist_mid" | "dist_high" | "dist_speed" | "dist_actual" | "strides" | "result_text" | "strength_text" | "menu_text" | "focus_text" | "memo" | "condition" | "custom">;
-
-function recordDraftValues(record: PracticeRecord | null | undefined, date: string): RecordDraftValues {
-  const customValues: Record<string, string> = {};
-  for (const [key, value] of Object.entries(record?.custom ?? {})) {
-    customValues[key] = value == null ? "" : String(value);
-  }
-  return {
-    date,
-    dist: record
-      ? {
-          low: numStr(record.dist_low),
-          mid: numStr(record.dist_mid),
-          high: numStr(record.dist_high),
-          speed: numStr(record.dist_speed),
-        }
-      : { ...EMPTY },
-    actualDistance: numStr(record?.dist_actual ?? 0),
-    strides: record?.strides ?? "",
-    resultText: record?.result_text ?? "",
-    strengthText: record?.strength_text ?? "",
-    menuText: record?.menu_text ?? "",
-    focusText: record?.focus_text ?? "",
-    memo: record?.memo ?? "",
-    condition: record?.condition ?? null,
-    customValues,
-  };
-}
-
-function serializeRecordDraft(draft: RecordDraftValues): string {
-  return JSON.stringify({
-    ...draft,
-    dist: Object.fromEntries(Object.entries(draft.dist).map(([key, value]) => [key, value.trim()])),
-    actualDistance: draft.actualDistance.trim(),
-    strides: draft.strides.trim(),
-    resultText: draft.resultText.trim(),
-    strengthText: draft.strengthText.trim(),
-    menuText: draft.menuText.trim(),
-    focusText: draft.focusText.trim(),
-    memo: draft.memo.trim(),
-    customValues: Object.entries(draft.customValues)
-      .map(([key, value]) => [key, value.trim()])
-      .filter(([, value]) => value !== "")
-      .sort(([a], [b]) => a.localeCompare(b)),
-  });
 }
 
 /**
@@ -148,7 +86,10 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
   /** その下書きを残した時刻。これより後に保存された記録があれば、下書きのほうが古い。 */
   const restoredSavedAtRef = useRef(restored?.savedAt ?? 0);
   const [reloadKey, setReloadKey] = useState(0);
+  /** 表示中の日の記録を読めなかった。項目設定の失敗とは分け、それぞれ読み直す。 */
   const [loadFailed, setLoadFailed] = useState(false);
+  const [fieldsFailed, setFieldsFailed] = useState(false);
+  const [fieldsReloadKey, setFieldsReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [draftId] = useState(() => record?.id ?? crypto.randomUUID());
@@ -228,9 +169,17 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
    */
   function changeDate(next: string) {
     const dayDraft = editing ? null : readPostDraft<RecordDraftValues>("record", userId, Date.now(), next);
+    const { values, fromDraft } = valuesForDate(next, dayDraft?.values);
     setDate(next);
-    if (dayDraft && dayDraft.values.date === next) {
-      applyValues(dayDraft.values);
+    setLoadFailed(false);
+    if (editing) return;
+    // 前の日の値を次の日の入力として残さない。次の日の記録は読み込めてから重ねる。
+    applyValues(values);
+    formRecordIdRef.current = null;
+    appliedDateRef.current = null;
+    setHasExistingSameDay(false);
+    setBaselineSnapshot(serializeRecordDraft(recordDraftValues(null, next)));
+    if (fromDraft && dayDraft) {
       setRestored(dayDraft);
       restoredDateRef.current = next;
       restoredSavedAtRef.current = dayDraft.savedAt;
@@ -260,16 +209,16 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
       .eq("id", userId)
       .maybeSingle()
       .then(({ data, error: fieldsError }) => {
-        // 読めなかったときに項目を空にすると、入力欄が消えたように見える。失敗として案内する。
-        if (fieldsError) { setLoadFailed(true); return; }
+        // 読めなかったときに項目を空にすると、入力欄が消えたように見える。失敗として案内し、保存させない。
+        if (fieldsError) { setFieldsFailed(true); return; }
+        setFieldsFailed(false);
         setConfiguredFields(recordFieldsFromJson(data?.record_fields ?? null));
-      }, () => setLoadFailed(true));
-  }, [userId, recordFields, reloadKey]);
+      }, () => setFieldsFailed(true));
+  }, [userId, recordFields, fieldsReloadKey]);
 
   // 練習記録は1日1件（1日1記録ルール）。新規作成モードで日付を選ぶたび、その日の記録が
   // 既にあれば「新規作成」ではなく実質的な編集としてフォームへ読み込む（未入力に見える状態で
-  // 保存し既存の内容を消してしまう事故を防ぐ）。DBをSupabase単独に統合した際は見直す可能性があるが、
-  // 'sheet'メインの部員はシート行と1:1対応のため当面はこのルールを維持する。
+  // 保存し既存の内容を消してしまう事故を防ぐ）。スプレッドシート連携の部員は、シートの1日1行と対応する。
   useEffect(() => {
     if (editing) return; // 記録カードからの編集は渡された record をそのまま使う（対象外）
     let active = true;
@@ -352,6 +301,8 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
 
   async function submit() {
     if (saving) return;
+    const blocked = recordSaveBlocker({ editing, date, loadedDate, fieldsFailed, pendingDate: pendingSave.current?.values.recorded_date ?? null });
+    if (blocked) { setError(blocked); return; }
     if (date > jstToday()) {
       setError("未来の日付は選べません");
       return;
@@ -537,6 +488,11 @@ export const RecordForm = forwardRef<RecordFormHandle, { userId: string; isMiddl
         {loadFailed && (
           <div className="mt-2">
             <RefreshStatus failed busy={false} hasData={false} label="この日の記録" retry={() => { setLoadFailed(false); setReloadKey((key) => key + 1); }} />
+          </div>
+        )}
+        {fieldsFailed && (
+          <div className="mt-2">
+            <RefreshStatus failed busy={false} hasData={false} label="記録の項目" retry={() => { setFieldsFailed(false); setFieldsReloadKey((key) => key + 1); }} />
           </div>
         )}
         {!editing && hasExistingSameDay && (

@@ -96,7 +96,7 @@ export function NotificationsList({
   const handleDelete = async (id: string) => {
     const result = await deleteNotification(id).catch(() => ({ ok: false as const }));
     if (!result.ok) {
-      showToast("通知を削除できませんでした。もう一度お試しください");
+      showToast("remains" in result && result.remains ? "通知を削除できませんでした（通知は残っています）" : "通知を削除できたか確認できませんでした。もう一度お試しください");
       return false;
     }
     setNotifications((prev) => prev.filter((it) => it.id !== id));
