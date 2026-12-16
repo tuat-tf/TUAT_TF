@@ -37,7 +37,8 @@
 - 送る前に、DBへ送信の記録（受領証）を確保する。結果が返ったら、書き込みの完了を同じ記録に残す。
 - 書き込めなかった記録は「書き込み待ち」（`pending_sheet_push`）として残り、毎日0時の実行が再び送る（1回に最大25件。`SHEET_SYNC_PUSH_LIMIT`）。
 - アプリで記録を消したり日付を変えたりすると、シートの元の日付の欄を空にする予定（`sheet_pending_clears`）を作り、`POST /api/sheets/clear-deleted` で空にする。日付の行そのものは消さない。その日にアプリの記録を作り直した場合は、空にせず記録の書き込みで置き換える。
-- 中長距離のメニューは、メニュー作成の権限を持つ人が保存したとき、GASの `writeMiddleLongMenu` で中長距離のシートへ書き込む（`src/app/api/middle-long-menus/route.ts`）。
+- 中長距離の共通メニューは日ごとに同期する。メニュー作成の権限を持つ人が内容を保存すると、GASの `writeMiddleLongMenu` で中長距離のシートへ書き込む（`src/app/api/middle-long-menus/route.ts`）。
+- 予定作成で「スプレッドシートと同期しない」を選んだ練習（`middle_long_menu_sync.disabled` が真）は、アプリ内の `practice_menus` を使う。同じ日のほかの練習には影響しない。同期設定の切り替えだけではシートに書き込まない。同期を戻してもアプリ内のメニューは削除しない。
 
 ### 結果が分からないとき（送り直さない）
 

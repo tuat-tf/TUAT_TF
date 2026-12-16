@@ -50,6 +50,7 @@ vi.mock("@/lib/supabase/client", () => ({
     from(table: string) {
       const chain = {
         select: () => chain, gte: () => chain, lt: () => chain, order: () => chain, eq: () => chain, in: () => chain, is: () => chain, filter: () => chain,
+        upsert: (value: unknown) => { hooks.update(table, value); return chain; },
         insert: (value: unknown) => { hooks.insert(value); return chain; },
         update: (value: unknown) => { hooks.update(value); return chain; },
         single: () => Promise.resolve(hooks.writes.shift() ?? { data: { id: "schedule-1", target_blocks: [] }, error: null }),
@@ -187,6 +188,64 @@ describe("FAB schedule type protection", () => {
 });
 
 describe("monthly planning draft recovery", () => {
+  it.each([false, true])("switches only the second practice, initially disabled %s", async (disabled) => {
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+    hooks.readSchedules = ["morning", "evening"].map((id, index) => ({
+      id, schedule_date: date, target_blocks: [], meeting_time: index ? "17:00" : "09:00",
+    }));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      loadedMonths: [now.getMonth() + 1], disabledScheduleIds: disabled ? ["evening"] : [], rows: [],
+    }));
+    await readyPlanner();
+    await flush();
+    const sections = () => daySections(render(plannerView)).filter((node) => node.props["data-planning-day"] === date);
+    openDay(sections()[1]);
+    const toggle = () => elements(sections()[1]).find((node) => node.props.label === "スプレッドシートと同期しない")!;
+    expect(toggle().props.checked).toBe(disabled);
+    (toggle().props.onChange as () => void)();
+    expect(toggle().props.checked).toBe(!disabled);
+    if (!disabled) {
+      const menu = elements(sections()[1]).find((node) => node.props.placeholder === "例: 400m×10（つなぎ200m）")!;
+      (menu.props.onChange as (event: unknown) => void)({ target: { value: "午後だけ" } });
+    }
+    render(plannerView);
+    hooks.writes.push({ data: { schedule_id: "evening", disabled: !disabled }, error: null });
+    await currentDraft().onSave();
+    expect(hooks.update).toHaveBeenCalledWith("middle_long_menu_sync", { schedule_id: "evening", disabled: !disabled });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    if (disabled) expect(hooks.rpc).not.toHaveBeenCalled();
+    else expect(hooks.rpc).toHaveBeenCalledWith("save_practice_menu", expect.objectContaining({ target_schedule_id: "evening", menu_content: "午後だけ" }));
+    expect(hooks.saved).toHaveBeenCalledOnce();
+  });
+
+  it("saves a new app-only practice and the synced practice on the same day separately", async () => {
+    let tree = await readyPlanner();
+    await flush();
+    const date = daySections(tree)[0].props["data-planning-day"];
+    const sameDay = () => daySections(render(plannerView)).filter((node) => node.props["data-planning-day"] === date);
+    editNote(sameDay()[0], "午前");
+    const add = elements(sameDay()[0]).find((node) => node.props.children === "同じ日に練習を追加")!;
+    (add.props.onClick as () => void)();
+    editNote(sameDay()[1], "午後");
+    openDay(sameDay()[0]);
+    const toggle = elements(sameDay()[0]).find((node) => node.props.label === "スプレッドシートと同期しない")!;
+    (toggle.props.onChange as () => void)();
+    tree = render(plannerView);
+    const menus = elements(tree).filter((node) => node.props.placeholder === "例: 400m×10（つなぎ200m）");
+    expect(menus).toHaveLength(2);
+    menus.forEach((menu, i) => (menu.props.onChange as (event: unknown) => void)({ target: { value: i ? "シート用" : "アプリ用" } }));
+    render(plannerView);
+    hooks.writes.push(...["morning", "evening"].map((id) => ({ data: { id, target_blocks: [] }, error: null })),
+      { data: { schedule_id: "morning", disabled: true }, error: null });
+    await currentDraft().onSave();
+    expect(hooks.saved).toHaveBeenCalledOnce();
+    expect(hooks.rpc).toHaveBeenCalledWith("save_practice_menu", expect.objectContaining({ target_schedule_id: "morning", menu_content: "アプリ用" }));
+    const posts = vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(String(posts[0][1]?.body))).toMatchObject({ scheduleId: "evening", content: "シート用" });
+  });
+
   it.each(["all", "middle_long"])("creates a second practice alongside %s without replacing it", async (first) => {
     let tree = await readyPlanner();
     const day = daySections(tree)[0].props["data-planning-day"];
@@ -382,7 +441,7 @@ describe("monthly planning draft recovery", () => {
   it("folds the menu settings behind a summary that follows the list and the save state", async () => {
     let tree = await readyPlanner();
     const settings = () => elements(tree).find((node) => node.type === "button" && textOf(node.props.children).startsWith("メニューの設定"))!;
-    expect(textOf(settings())).toContain("中長距離・ブロック全体・スプレッドシートへ保存");
+    expect(textOf(settings())).toContain("中長距離・ブロック全体・練習ごとに同期を設定");
     expect(elements(tree).some((node) => node.props.label === "個人指定（空ならブロック全体）")).toBe(false);
     const scope = elements(tree).find((node) => Array.isArray(node.props.items) && (node.props.items as { key: string }[]).some((item) => item.key === "short"))!;
     (scope.props.onChange as (value: string) => void)("short"); tree = render(plannerView);

@@ -9,6 +9,7 @@ import { FormModalFooter, useFormDraft } from "@/components/ui/form-modal";
 import { RefreshStatus } from "@/components/ui/refresh-status";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import { Toggle } from "@/components/ui/toggle";
 import { Textarea } from "@/components/ui/textarea";
 import { BLOCKS, EDITABLE_BLOCK_ORDER } from "@/lib/constants";
 import { MENU_DRAFT_VISIBILITY_DESCRIPTION } from "@/lib/menu-copy";
@@ -65,6 +66,8 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
   const [members, setMembers] = useState<AuthorMini[]>([]);
   const [venues, setVenues] = useState<VenueRow[]>([]);
   /** 読み込んだ時点の予定。メニューはこれを基準に読む（保存で増えた予定のたびに読み直さない）。 */
+  const [sheetUnavailable, setSheetUnavailable] = useState(false);
+  const [originalMenus, setOriginalMenus] = useState<Record<string, MenuDraft>>({});
   const [loadedSchedules, setLoadedSchedules] = useState<PracticeSchedule[]>([]);
   const [schedules, setSchedules] = useState<Record<string, PracticeSchedule>>({});
   const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, ScheduleDraft>>({});
@@ -155,20 +158,37 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
     const storedKey = menuDraftKey;
     let active = true;
 
+    let unavailable = false;
     async function loadMenus(): Promise<Record<string, MenuDraft> | null> {
       if (!loadedSchedules.length) return {};
-      if (sheetBackedCommonMenu) {
-        const response = await fetch(`/api/middle-long-menus?months=${month}`, { cache: "no-store" });
-        if (!response.ok) return null;
-        return sheetMenuDrafts(await response.json() as MiddleLongMenuSnapshot, loadedSchedules, month);
+      const client = createClient();
+      const ids = loadedSchedules.map((schedule) => schedule.id);
+      const [menus, snapshot] = await Promise.all([
+        client.from("practice_menus").select("*, targets:practice_menu_targets(user_id)")
+          .in("schedule_id", ids).eq("target_block", block),
+        sheetBackedCommonMenu
+          ? fetch(`/api/middle-long-menus?months=${month}`, { cache: "no-store" })
+            .then(async (response) => response.ok ? await response.json() as MiddleLongMenuSnapshot : null).catch(() => null)
+          : null,
+      ]);
+      if (menus.error || !menus.data) return null;
+      const db = dbMenuDrafts(menus.data as PracticeMenu[], loadedSchedules, targetIds);
+      if (!sheetBackedCommonMenu) return db;
+      const sheet = snapshot && sheetMenuDrafts(snapshot, loadedSchedules, month);
+      unavailable = !sheet;
+      let disabled = snapshot?.disabledScheduleIds;
+      if (!disabled) {
+        const result = await client.from("middle_long_menu_sync").select("schedule_id").in("schedule_id", ids).eq("disabled", true);
+        if (result.error || !result.data) return null;
+        disabled = result.data.map((row) => row.schedule_id);
       }
-      const { data, error: loadError } = await createClient()
-        .from("practice_menus")
-        .select("*, targets:practice_menu_targets(user_id)")
-        .in("schedule_id", loadedSchedules.map((schedule) => schedule.id))
-        .eq("target_block", block);
-      if (loadError || !data) return null;
-      return dbMenuDrafts(data as PracticeMenu[], loadedSchedules, targetIds);
+      const drafts = sheet ?? {};
+      for (const { key, row } of planningRows(loadedSchedules)) {
+        const syncDisabled = disabled.includes(row.id);
+        const local = db[key] ?? { content: "", pace: "", remark: "", supplement: "" };
+        drafts["local:" + key] = withBase({ ...local, scheduleId: row.id, syncDisabled });
+      }
+      return drafts;
     }
 
     void loadMenus().catch(() => null).then((server) => {
@@ -176,6 +196,8 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
       if (!server) { setMenuLoaded({ key: request, status: "error" }); return; }
       const stored = readStoredDrafts<MenuDraft>(localStorage, storedKey, "menus");
       const { drafts, restoredDates, conflicts } = restoreDrafts(server, stored.drafts, stored.conflicts);
+      setOriginalMenus(server);
+      setSheetUnavailable(unavailable);
       setMenuDrafts(drafts);
       setMenuConflicts(conflicts);
       setRowStates(markRestored("menu", restoredDates, stored.unknownDates));
@@ -239,7 +261,7 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
     if (patch.scope && !isScheduleSavable(draft)) return;
     setRowState("schedule", date, "dirty");
   }
-  function updateMenu(date: string, patch: Partial<MenuDraft>) { setMenuDrafts((current) => ({ ...current, [date]: { id: current[date]?.id, base: current[date]?.base ?? "", content: current[date]?.content ?? "", pace: current[date]?.pace ?? "", remark: current[date]?.remark ?? "", supplement: current[date]?.supplement ?? "", ...patch } })); setRowState("menu", date, "dirty"); }
+  function updateMenu(date: string, patch: Partial<MenuDraft>) { setMenuDrafts((current) => ({ ...current, [date]: { scheduleId: current[date]?.scheduleId, syncDisabled: current[date]?.syncDisabled, id: current[date]?.id, base: current[date]?.base ?? "", content: current[date]?.content ?? "", pace: current[date]?.pace ?? "", remark: current[date]?.remark ?? "", supplement: current[date]?.supplement ?? "", ...patch } })); setRowState("menu", date, "dirty"); }
 
   async function saveSchedule(date: string, userId: string): Promise<PracticeSchedule | null> {
     const draft = scheduleDrafts[date]; if (!isScheduleSavable(draft)) return schedules[date] ?? null;
@@ -317,7 +339,7 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
       setScheduleDrafts((current) => ({ ...current, [date]: { ...draft, id: current[date]?.id, base: current[date]?.base ?? "" } }));
     } else {
       const draft = menuConflicts[date];
-      setMenuDrafts((current) => ({ ...current, [date]: { ...draft, id: current[date]?.id, base: current[date]?.base ?? "" } }));
+      setMenuDrafts((current) => ({ ...current, [date]: { ...draft, scheduleId: current[date]?.scheduleId, id: current[date]?.id, base: current[date]?.base ?? "" } }));
     }
     discardConflict(kind, date);
     setRowState(kind, date, "dirty");
@@ -327,30 +349,59 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
     if (kind === "schedule") setScheduleConflicts(drop); else setMenuConflicts(drop);
   }
 
-  async function ensureSchedule(date: string, userId: string): Promise<PracticeSchedule | null> {
-    if (schedules[date]) return schedules[date];
-    // 入力した予定の保存が拒否・不明なら、別の新規作成へ進めない。
-    if (isScheduleSavable(scheduleDrafts[date])) return saveSchedule(date, userId);
-    // 予定が削除された場合に、残ったメニューだけで空の予定を作らない。
-    return null;
+  function syncedKey(day: string) {
+    return rowKeys.find((key) => key.split("#")[0] === day && isScheduleSavable(scheduleDrafts[key])
+      && (scheduleDrafts[key].scope ?? scheduleScope) !== "short" && !menuDrafts["local:" + key]?.syncDisabled);
   }
 
-  async function saveMenu(date: string, userId: string, savedSchedule?: PracticeSchedule) {
-    const draft = menuDrafts[date];
-    if (!draft || (!hasMenuValue(draft) && !sheetBackedCommonMenu)) return true;
-    setRowState("menu", date, "saving");
-    const schedule = savedSchedule ?? await ensureSchedule(date, userId);
-    if (!schedule) { setRowState("menu", date, "error"); return false; }
+  function menuScheduleKey(key: string) {
+    if (!sheetBackedCommonMenu) return key;
+    return key.startsWith("local:") ? key.slice(6) : syncedKey(key) ?? key;
+  }
 
-    if (draft.id && !sheetBackedCommonMenu) {
+  async function saveMenu(date: string, savedSchedule?: PracticeSchedule) {
+    const draft = menuDrafts[date];
+    const local = date.startsWith("local:");
+    const writeSheet = sheetBackedCommonMenu && !local;
+    setRowState("menu", date, "saving");
+    const schedule = savedSchedule ?? schedules[menuScheduleKey(date)];
+    if (!schedule || !draft || (local && draft.scheduleId && draft.scheduleId !== schedule.id) || (writeSheet && (!syncedKey(date) || sheetUnavailable))) {
+      setRowState("menu", date, "error");
+      return false;
+    }
+    if (local) {
+      const original = originalMenus[date];
+      const changedText = (["content", "pace", "remark", "supplement"] as const)
+        .some((field) => draft[field] !== (original?.[field] ?? ""));
+      if (changedText && (!draft.syncDisabled || !hasMenuValue(draft))) {
+        setRowState("menu", date, "error");
+        return false;
+      }
+      if (!!draft.syncDisabled !== !!original?.syncDisabled) {
+        const { data, error } = await createClient().from("middle_long_menu_sync")
+          .upsert({ schedule_id: schedule.id, disabled: !!draft.syncDisabled }).select("schedule_id,disabled").maybeSingle();
+        if ((error && !error.code) || (!error && !data)) throw new Error("Sync setting save result unknown");
+        if (error || data?.schedule_id !== schedule.id || data.disabled !== draft.syncDisabled) {
+          setRowState("menu", date, "error");
+          return false;
+        }
+        const confirmed = withBase({ ...(original ?? { content: "", pace: "", remark: "", supplement: "" }), scheduleId: schedule.id, syncDisabled: draft.syncDisabled });
+        setOriginalMenus((current) => ({ ...current, [date]: confirmed }));
+        setMenuDrafts((current) => ({ ...current, [date]: { ...draft, base: confirmed.base } }));
+      }
+      if (!changedText) { setRowState("menu", date, "saved"); return true; }
+    }
+
+    if (draft.id && !writeSheet) {
       // 読み込んだときから他の人が直した・消したメニューは上書きしない。
       const fresh = await createClient().from("practice_menus").select("id, content, pace, remark, supplement").eq("id", draft.id).maybeSingle().then((value) => value, () => ({ data: null, error: true }));
       if (fresh.error) { setRowState("menu", date, "error"); return false; }
-      const current = fresh.data ? menuDraftOf(fresh.data as PracticeMenu) : null;
-      if (current?.base !== draft.base) { holdMenuConflict(date, draft, current); return false; }
+      const current = fresh.data ? withBase({ ...menuDraftOf(fresh.data as PracticeMenu),
+        ...(local ? { scheduleId: schedule.id, syncDisabled: originalMenus[date]?.syncDisabled } : {}) }) : null;
+      if (current?.base !== (local ? originalMenus[date]?.base : draft.base)) { holdMenuConflict(date, draft, current); return false; }
     }
 
-    if (sheetBackedCommonMenu) {
+    if (writeSheet) {
       const response = await fetch("/api/middle-long-menus", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -369,7 +420,7 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
     const { data, error: saveError } = await createClient().rpc("save_practice_menu", {
       target_schedule_id: schedule.id,
       menu_content: draft.content.trim(),
-      menu_status: status,
+      menu_status: local ? "published" : status,
       menu_target_block: block,
       target_user_ids: targetIds,
       target_menu_id: draft.id ?? undefined,
@@ -380,7 +431,9 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
     if ((saveError && !saveError.code) || (!saveError && typeof data !== "string")) throw new Error("Menu save result unknown");
     if (saveError) { setRowState("menu", date, "error"); return false; }
     const supplement = targetIds.length === 0 ? draft.supplement.trim() : "";
-    setMenuDrafts((current) => ({ ...current, [date]: menuDraftOf({ id: data, content: draft.content.trim(), pace: draft.pace.trim(), remark: draft.remark.trim(), supplement }) }));
+    const saved = withBase({ ...menuDraftOf({ id: data, content: draft.content.trim(), pace: draft.pace.trim(), remark: draft.remark.trim(), supplement }), ...(local ? { scheduleId: schedule.id, syncDisabled: draft.syncDisabled } : {}) });
+    setMenuDrafts((current) => ({ ...current, [date]: saved }));
+    setOriginalMenus((current) => ({ ...current, [date]: saved }));
     setRowState("menu", date, "saved");
     return true;
   }
@@ -398,7 +451,8 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
       if (!userId) { setError("ログインを確認できませんでした。もう一度お試しください"); return false; }
       const verifiedUserId = userId;
       const scheduleDates = rowKeys.filter((date) => needsSave(rowStates[stateKey("schedule", date)]) && isScheduleSavable(scheduleDrafts[date]));
-      const menuDates = menuStatus !== "ready" ? [] : rowKeys.filter((date) => needsSave(rowStates[stateKey("menu", date)]) && (sheetBackedCommonMenu || hasMenuValue(menuDrafts[date])));
+      const menuKeys = sheetBackedCommonMenu ? [...rowKeys.map((key) => "local:" + key), ...days.map((day) => day.date)] : rowKeys;
+      const menuDates = menuStatus !== "ready" ? [] : menuKeys.filter((date) => needsSave(rowStates[stateKey("menu", date)]) && (sheetBackedCommonMenu || hasMenuValue(menuDrafts[date])));
       const selectedKeys = new Set([...scheduleDates.map((date) => stateKey("schedule", date)), ...menuDates.map((date) => stateKey("menu", date))]);
       const excludedKeys = Object.keys(rowStates).filter((key) => needsSave(rowStates[key]) && !selectedKeys.has(key));
       if (excludedKeys.length) setRowStates((current) => ({ ...current, ...Object.fromEntries(excludedKeys.map((key) => [key, "error" as const])) }));
@@ -407,7 +461,7 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
         menuDates,
         saveSchedule: (date) => saveSchedule(date, verifiedUserId),
         // 同じ一括保存内で予定保存が失敗した行をもう一度送らない。
-        saveMenu: (date, saved) => saveMenu(date, verifiedUserId, saved),
+        menuScheduleKey, saveMenu,
         markMenuFailed: (date) => setRowState("menu", date, "error"),
       });
       if (failed) setError(`${failed}件を保存できませんでした。赤い行を確認してください。`);
@@ -460,10 +514,10 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
   function toggleOpen(date: string) { setOpenDates((current) => current.includes(date) ? current.filter((item) => item !== date) : [...current, date]); }
   /** 予定とメニューのうち、いちばん注意が要る状態を行に出す。 */
   function dayState(date: string): RowState | undefined {
-    const states = [rowStates[stateKey("schedule", date)], rowStates[stateKey("menu", date)]];
+    const states = [rowStates[stateKey("schedule", date)], rowStates[stateKey("menu", date)], rowStates[stateKey("menu", "local:" + date)]];
     return STATE_PRIORITY.find((state) => states.includes(state));
   }
-  const menuSaveLabel = sheetBackedCommonMenu ? "スプレッドシートへ保存" : status === "published" ? "公開" : "下書き";
+  const menuSaveLabel = sheetBackedCommonMenu ? "練習ごとに同期を設定" : status === "published" ? "公開" : "下書き";
   const menuSettingsSummary = `${BLOCKS[block].label}・${targetIds.length ? `${targetIds.length}人を個人指定` : "ブロック全体"}・${menuSaveLabel}`;
   const menuLabel = `メニュー（${BLOCKS[block].label}${targetIds.length ? "・個人指定" : ""}）`;
   const listLabel = accountStatus === "error" ? "ログイン状態" : "予定";
@@ -495,7 +549,7 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
         <PersonPicker people={members} value={targetIds} onChange={(next) => switchMenuTarget(() => setTargetIds(next))} label="個人指定（空ならブロック全体）" />
         {sheetBackedCommonMenu ? (
           <p className="rounded-xl bg-accent/5 px-3 py-2 text-xs text-muted">
-            中長距離のブロック全体メニューは、GASを通して月別スプレッドシートへ保存します。
+            中長距離の共通メニューは同じ日の練習で共有します。同期を外すと、その練習だけアプリ内でメニューを公開できます。
           </p>
         ) : (
           <div className={`rounded-xl border p-3 ${status === "published" ? "border-accent/30 bg-accent/5" : "border-warning/30 bg-warning/5"}`}>
@@ -512,35 +566,43 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
         : <RefreshStatus failed busy={false} hasData={false} label={listLabel} retry={retryLoad} />
     ) : <>
       <div className="flex items-center justify-between gap-3">{canSchedule ? <SegmentedControl className="w-52" items={[{ key: "all", label: "すべての日" }, { key: "active", label: "予定あり" }]} value={showActiveOnly ? "active" : "all"} onChange={(value) => setShowActiveOnly(value === "active")} /> : <span className="text-xs text-muted">予定がある日のみ表示</span>}<span className="shrink-0 text-xs text-muted">変更 {dirtyCount}件</span></div>
-      {canMenu && menuStatus === "error" && <RefreshStatus failed busy={false} hasData={false} label="メニュー" retry={retryLoad} />}
+      {canMenu && (menuStatus === "error" || (menuStatus === "ready" && sheetUnavailable)) && <RefreshStatus failed busy={false} hasData={false} label="メニュー" retry={retryLoad} />}
       <div className="space-y-2">{visibleDays.map(({ date, calendarDate, last, day, weekday }) => {
         const draft = scheduleDrafts[date];
         const state = dayState(date);
         const open = isOpen(date);
         // メニューは予定に付く。予定がない日は、集合時間・場所・詳細のいずれかを入れると書けるようになる。
         const menuReady = !!schedules[date] || hasScheduleValue(draft);
-        const sharedMenu = sheetBackedCommonMenu && date !== calendarDate;
+        const localKey = "local:" + date;
+        const eligible = sheetBackedCommonMenu && (draft?.scope ?? scheduleScope) !== "short";
+        const disabled = eligible && !!menuDrafts[localKey]?.syncDisabled;
+        const sharedMenu = eligible && !disabled && syncedKey(calendarDate) !== date;
+        const menuKey = !sheetBackedCommonMenu ? date : disabled ? localKey : calendarDate;
+        const editingSheet = needsSave(rowStates[stateKey("menu", calendarDate)]);
+        const editingApp = (["content", "pace", "remark", "supplement"] as const)
+          .some((field) => (menuDrafts[localKey]?.[field] ?? "") !== (originalMenus[localKey]?.[field] ?? ""));
         const venueLabel = draft?.venue ? venues.find((venue) => venue.name === draft.venue)?.short || draft.venue : "";
         const summary = [menuReady && SCOPE_LABELS[draft.scope ?? scheduleScope], draft?.time, venueLabel, draft?.note].filter(Boolean).join("・");
         const conflicts = [
           scheduleConflicts[date] && { kind: "schedule" as const, label: "予定", text: [scheduleConflicts[date].time, scheduleConflicts[date].venue, scheduleConflicts[date].note].filter(Boolean).join("・") },
+          menuConflicts[localKey] && { kind: "menu" as const, key: localKey, label: "アプリのメニュー", text: [menuConflicts[localKey].syncDisabled ? "同期しない" : "同期する", menuConflicts[localKey].content, menuConflicts[localKey].pace, menuConflicts[localKey].remark, menuConflicts[localKey].supplement].filter(Boolean).join("・") },
           menuConflicts[date] && { kind: "menu" as const, label: "メニュー", text: [menuConflicts[date].content, menuConflicts[date].pace, menuConflicts[date].remark, menuConflicts[date].supplement].filter((value) => value.trim()).join("・") },
         ].filter((item) => !!item);
         return <section key={date} data-planning-day={calendarDate} className={`rounded-xl border bg-card ${state === "error" || state === "unknown" ? "border-danger" : conflicts.length ? "border-warning" : "border-separator"}`}>
           <button type="button" data-ui-disclosure aria-expanded={open} onClick={() => toggleOpen(date)} className="flex min-h-12 w-full items-center gap-2 px-3 py-2 text-left">
             <strong className={`min-w-[5.75rem] shrink-0 whitespace-nowrap text-sm tabular-nums ${calendarDate === today ? "text-accent" : ""}`}>{month}/{day}（{weekday}）</strong>
             <span className={`min-w-0 flex-1 truncate text-xs ${summary ? "text-ink" : "text-muted"}`}>{summary || (menuReady ? "予定あり" : "予定なし")}</span>
-            {canMenu && menuStatus === "ready" && hasMenuValue(menuDrafts[date]) && <span className="shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-2xs font-semibold text-accent">メニュー</span>}
+            {canMenu && menuStatus === "ready" && (disabled || hasMenuValue(menuDrafts[menuKey])) && <span className="shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-2xs font-semibold text-accent">{disabled ? "同期なし" : "メニュー"}</span>}
             {state ? <RowStatus state={state} /> : conflicts.length ? <span className="ml-auto text-xs font-semibold text-warning">要確認</span> : null}
             <ChevronDown size={16} aria-hidden="true" className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
           </button>
           {open && <div className="space-y-4 border-t border-separator p-3">
-            {conflicts.map((item) => <div key={item.kind} className="space-y-2 rounded-xl border border-warning/40 bg-warning/5 p-3 text-xs">
+            {conflicts.map((item) => <div key={item.key ?? item.kind} className="space-y-2 rounded-xl border border-warning/40 bg-warning/5 p-3 text-xs">
               <p>この端末に残っていた{item.label}の入力は、今の{item.label}と食い違うため反映していません（他の人の変更・削除、または別の{item.label}の入力です）。</p>
               <p className="whitespace-pre-wrap break-words text-muted">{item.text || "（空欄）"}</p>
               <div className="flex gap-2">
-                <Button type="button" size="sm" variant="outline" onClick={() => adoptConflict(item.kind, date)}>この入力で書き直す</Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => discardConflict(item.kind, date)}>破棄</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => adoptConflict(item.kind, item.key ?? date)}>この入力で書き直す</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => discardConflict(item.kind, item.key ?? date)}>破棄</Button>
               </div>
             </div>)}
             {canSchedule ? (
@@ -573,7 +635,18 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
               setScheduleDrafts((current) => ({ ...current, [key]: { base: "", time: "", venue: "", note: "", scope: scheduleScope === "all" ? draft?.scope ?? "all" : scheduleScope } }));
               setOpenDates((current) => [...current.filter((item) => item !== date), key]);
             }}>同じ日に練習を追加</Button>}
-            {canMenu && sharedMenu ? <p className="text-xs text-muted">中長距離の共通メニューは、この日の一番上の練習でまとめて入力できます。</p> : canMenu && (!menuReady
+            {canMenu && eligible && menuReady && menuStatus === "ready" && (
+              <Toggle label="スプレッドシートと同期しない" checked={disabled}
+                disabled={disabled ? editingApp : editingSheet}
+                description={(disabled ? editingApp : editingSheet) ? "入力中のメニューを保存すると切り替えられます。" :
+                  disabled ? "この練習のメニューはアプリ内だけで公開します。" : "同じ日の中長距離の共通メニューを使います。"}
+                onChange={() => updateMenu(localKey, { syncDisabled: !disabled })} />
+            )}
+            {canMenu && (!sheetBackedCommonMenu || eligible) && (sharedMenu && menuReady
+              ? <p className="text-xs text-muted">同期中の練習で同じメニューを共有しています。</p>
+              : eligible && !disabled && sheetUnavailable && menuReady
+              ? <p className="text-xs text-danger">スプレッドシートを読み込めませんでした。同期を外すとアプリ内で入力できます。</p>
+              : !menuReady
               ? <p className="border-t border-separator pt-3 text-xs text-muted">時間・場所・詳細のいずれかを入れると、メニューを書けます。</p>
               : menuStatus !== "ready"
                 ? <p className="border-t border-separator pt-3 text-xs text-muted">{menuStatus === "loading" ? "メニューを読み込み中…" : "メニューを取得できませんでした。上の「再試行」から読み込み直してください。"}</p>
@@ -582,10 +655,10 @@ export const MonthlyPlanningEditor = forwardRef<MonthlyPlanningEditorHandle, Pro
                     dateLabel: `${month}/${day}`,
                     block,
                     individual: targetIds.length > 0,
-                    draft: menuDrafts[date],
+                    draft: menuDrafts[menuKey],
                     expanded: isExpanded(date),
                     onToggle: () => toggleExpanded(date),
-                    onChange: (patch) => updateMenu(date, patch),
+                    onChange: (patch) => updateMenu(menuKey, patch),
                   }))}
           </div>}
         </section>;
@@ -616,7 +689,7 @@ function menuFields({ label, dateLabel, block, individual, draft, expanded, onTo
   onToggle: () => void;
   onChange: (patch: Partial<MenuDraft>) => void;
 }) {
-  const field = (name: keyof Omit<MenuDraft, "id">, title: string, placeholder: string) => <div>
+  const field = (name: "pace" | "remark" | "supplement", title: string, placeholder: string) => <div>
     <p className="section-label mb-1.5">{title}</p>
     <Textarea autoGrow rows={2} className="min-h-16" aria-label={`${dateLabel}の${title}`} placeholder={placeholder} value={draft?.[name] ?? ""} onChange={(event) => onChange({ [name]: event.target.value })} />
   </div>;

@@ -15,6 +15,7 @@ export type MiddleLongSheetMenuRow = {
 export type MiddleLongMenuSnapshot = {
   rows: MiddleLongSheetMenuRow[];
   loadedMonths: number[];
+  disabledScheduleIds?: string[];
 };
 
 /** Display and write-result checks must resolve the same workbook date row. */
@@ -64,7 +65,9 @@ export function applyMiddleLongMenuSnapshot(
   snapshot: MiddleLongMenuSnapshot,
 ): ScheduleWithMenus[] {
   const loadedMonths = new Set(snapshot.loadedMonths);
+  const disabled = new Set(snapshot.disabledScheduleIds);
   return schedules.map((schedule) => {
+    if (disabled.has(schedule.id)) return schedule;
     if (schedule.schedule_type !== "practice") return schedule;
     if (schedule.target_blocks.length > 0 && !schedule.target_blocks.includes("middle_long")) return schedule;
     const month = Number(schedule.schedule_date.slice(5, 7));

@@ -15,7 +15,7 @@ export type ScheduleDraft = {
   /** この予定を出す対象。取り違えたときはここで全体・中長距離・短距離を付け替える */
   scope?: ScheduleScope;
 };
-export type MenuDraft = { id?: string; base?: string; content: string; pace: string; remark: string; supplement: string };
+export type MenuDraft = { scheduleId?: string; syncDisabled?: boolean; id?: string; base?: string; content: string; pace: string; remark: string; supplement: string };
 /** unknown: 送ったが結果を確かめられなかった行。端末には残すが、書き直すまで再送しない。 */
 export type RowState = "dirty" | "saving" | "saved" | "error" | "unknown";
 export type RowKind = "schedule" | "menu";

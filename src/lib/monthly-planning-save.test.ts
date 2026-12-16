@@ -21,6 +21,18 @@ describe("one monthly planning save", () => {
     expect(saveMenu).toHaveBeenCalledWith("2026-10-01", schedule);
   });
 
+  it.each([true, false])("uses the selected second practice only if it saved (%s)", async (ok) => {
+    const saveMenu = vi.fn(async () => true);
+    const failed = await savePlanningBatch({
+      scheduleDates: ["day", "day#2"], menuDates: ["day"], menuScheduleKey: () => "day#2",
+      saveSchedule: async key => key === "day" || ok ? { id: key } : null,
+      saveMenu, markMenuFailed: vi.fn(),
+    });
+    expect(failed).toBe(ok ? 0 : 2);
+    if (ok) expect(saveMenu).toHaveBeenCalledWith("day", { id: "day#2" });
+    else expect(saveMenu).not.toHaveBeenCalled();
+  });
+
   it("stops on an unknown transport result without automatic replay", async () => {
     const saveSchedule = vi.fn(async () => { throw new Error("response lost"); });
     const saveMenu = vi.fn(async () => true);

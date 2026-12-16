@@ -1500,6 +1500,12 @@ export type Database = {
           },
         ]
       }
+      middle_long_menu_sync: {
+        Row: { schedule_id: string; disabled: boolean }
+        Insert: { schedule_id: string; disabled: boolean }
+        Update: { disabled?: boolean }
+        Relationships: []
+      }
       practice_schedules: {
         Row: {
           created_at: string

@@ -38,6 +38,13 @@ it("keeps 404 for confirmed absence", async () => {
   expect((await POST(request())).status).toBe(404);
   expect(mocks.write).not.toHaveBeenCalled();
 });
+it("blocks stale edits after a practice stops syncing", async () => {
+  mocks.read.mockResolvedValueOnce({ data: { schedule_date: "2026-10-20", schedule_type: "practice" }, error: null })
+    .mockResolvedValueOnce({ data: { disabled: true }, error: null });
+  expect((await POST(request())).status).toBe(409);
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
 it("retains protection and the selected practice date on successful writes", async () => {
   mocks.read.mockResolvedValue({ data: { schedule_date: "2026-10-20", schedule_type: "practice" }, error: null });
   expect((await POST(request())).status).toBe(200);

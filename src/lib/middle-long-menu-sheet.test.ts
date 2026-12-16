@@ -90,6 +90,22 @@ describe("parseMiddleLongMenuCsv", () => {
 });
 
 describe("applyMiddleLongMenuSnapshot", () => {
+  it("leaves app-only practices untouched, including a single home card", () => {
+    const morning = schedule([menu()]);
+    const evening = { ...schedule([]), id: "evening" };
+    const snapshot = {
+      disabledScheduleIds: [morning.id],
+      rows: [{ exactDate: "2026-10-24", monthDay: "10-24", sourceMonth: 10,
+        time: "09:00", location: "府中", content: "ジョグ", pace: "", remark: "", supplement: "" }],
+      loadedMonths: [10],
+    };
+    expect(applyMiddleLongMenuSnapshot([morning], snapshot)[0]).toBe(morning);
+    const result = applyMiddleLongMenuSnapshot([morning, evening], snapshot);
+    expect(result[0]).toBe(morning);
+    expect(result[1].menus).toMatchObject([{ content: "ジョグ", schedule_id: "evening" }]);
+    expect(applyMiddleLongMenuSnapshot([morning, evening], { ...snapshot, disabledScheduleIds: [morning.id, evening.id] })).toEqual([morning, evening]);
+  });
+
   it("shares date-row resolution with confirmation, including empty fields and workbook-year bounds", () => {
     const row = { exactDate: null, monthDay: "10-24", sourceMonth: 10, time: "17:00", location: "", content: "", pace: "", remark: "", supplement: "" };
     expect(findMiddleLongMenuRow([{ ...row, sourceMonth: 11, content: "other tab" }, row], "2026-10-24")).toBe(row);

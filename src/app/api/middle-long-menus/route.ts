@@ -1,3 +1,4 @@
+import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { connection, NextResponse } from "next/server";
 import { getCurrentProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -29,8 +30,12 @@ export async function GET(request: Request) {
       return NextResponse.json({ rows: [], loadedMonths: [] });
     }
 
-    const snapshot = await fetchMiddleLongMenuSnapshot(months);
-    return NextResponse.json(snapshot, {
+    const [snapshot, disabled] = await Promise.all([
+      fetchMiddleLongMenuSnapshot(months),
+      fetchAllPages((from, to) => supabase.from("middle_long_menu_sync")
+        .select("schedule_id").eq("disabled", true).order("schedule_id").range(from, to)),
+    ]);
+    return NextResponse.json({ ...snapshot, disabledScheduleIds: disabled.map((row) => row.schedule_id) }, {
       headers: { "Cache-Control": "private, no-store, max-age=0" },
     });
   } catch (error) {
@@ -82,6 +87,10 @@ export async function POST(request: Request) {
     if (!schedule || schedule.schedule_type !== "practice") {
       return NextResponse.json({ error: "対象の練習予定が見つかりません" }, { status: 404 });
     }
+
+    const sync = await supabase.from("middle_long_menu_sync").select("disabled").eq("schedule_id", scheduleId).maybeSingle();
+    if (sync.error) return NextResponse.json({ error: "同期設定を確認できませんでした" }, { status: 503 });
+    if (sync.data?.disabled) return NextResponse.json({ error: "この練習は同期しない設定です" }, { status: 409 });
 
     const protectedResponse = await pcAppWriteProtectionResponse();
     if (protectedResponse) return protectedResponse;
