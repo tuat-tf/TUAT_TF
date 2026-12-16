@@ -42,15 +42,22 @@ export function monthRange(year: number, month: number) {
   return { start, end };
 }
 
-/** 一覧の対象に出す予定。中長距離・短距離では、その対象の予定を全員向けより優先して1日1件にする。 */
+/** ブロック表示でも全体練習を残す。先頭は従来の日付キーを使うためブロックを優先。 */
 export function schedulesForScope(rows: PracticeSchedule[], scope: ScheduleScope): PracticeSchedule[] {
-  if (scope === "all") return rows.filter((row) => row.target_blocks.length === 0);
-  return [...new Map(
-    rows
-      .filter((row) => row.target_blocks.length === 0 || (row.target_blocks.length === 1 && row.target_blocks[0] === scope))
-      .sort((a, b) => a.target_blocks.length - b.target_blocks.length)
-      .map((row) => [row.schedule_date, row]),
-  ).values()];
+  return rows.filter((row) => row.target_blocks.length === 0 ||
+    (row.target_blocks.length === 1 && row.target_blocks[0] === scope))
+    .sort((a, b) => b.target_blocks.length - a.target_blocks.length);
+}
+
+/** 2件目以降は予定IDで下書き・メニュー・保存結果を分ける。シートの共通メニューだけは日単位。 */
+export function planningRows(rows: PracticeSchedule[]) {
+  const seen = new Set<string>();
+  return rows.map((row) => {
+    const date = row.schedule_date;
+    const key = seen.has(date) ? date + "#" + row.id : date;
+    seen.add(date);
+    return { key, row };
+  });
 }
 
 export function scheduleDraftOf(row: PracticeSchedule): ScheduleDraft {
@@ -83,10 +90,10 @@ export function sheetMenuDrafts(snapshot: MiddleLongMenuSnapshot, schedules: Pra
   return drafts;
 }
 
-/** DBのメニューのうち、宛先（個人指定）がちょうど一致するものを日付ごとに並べる。 */
+/** DBのメニューのうち、宛先（個人指定）がちょうど一致するものを予定ごとに並べる。 */
 export function dbMenuDrafts(menus: PracticeMenu[], schedules: PracticeSchedule[], targetIds: string[]): Record<string, MenuDraft> {
   const wanted = [...targetIds].sort().join(",");
-  const dateById = new Map(schedules.map((schedule) => [schedule.id, schedule.schedule_date]));
+  const dateById = new Map(planningRows(schedules).map(({ key, row }) => [row.id, key]));
   const drafts: Record<string, MenuDraft> = {};
   for (const menu of menus) {
     const targets = menu.targets?.map((target) => target.user_id) ?? [];

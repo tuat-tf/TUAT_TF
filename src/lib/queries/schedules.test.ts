@@ -9,6 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({
     let limit = 1000;
     const filters: string[] = [];
     const query = new Proxy({}, { get: (_, key) => {
+      if (key === "in") return (column: string, values: string[]) => { if (column === "schedule_type") expect(values).toContain("time_trial"); return query; };
       if (key === "or") return (filter: string) => { filters.push(filter); state.filters.push(filter); return query; };
       if (key === "limit") return (value: number) => { limit = value; return query; };
       if (key === "then") return (resolve: (value: unknown) => void) => {

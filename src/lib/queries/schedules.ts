@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
-import { viewerCompetitionBlocks } from "@/lib/constants";
+import { ATTENDANCE_TYPES, viewerCompetitionBlocks } from "@/lib/constants";
 import { jstToday } from "@/lib/date";
 import { normalizeScheduleRow } from "@/lib/query-normalize";
 import { normalizeAuthorRow } from "@/lib/profile-normalize";
@@ -97,7 +97,7 @@ export async function getAttendanceSchedules(
       )
     `)
     .or(upcomingScheduleFilter(today, viewerBlocks, canManage))
-    .in("schedule_type", ["practice", "meet", "event"])
+    .in("schedule_type", ATTENDANCE_TYPES)
     .order("schedule_date", { ascending: true })
     .order("meeting_time", { ascending: true, nullsFirst: false })
     .order("id")

@@ -1,13 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import { type ScheduleDraft, baseOf, markRestored, persistDrafts, readStoredDrafts, restoreDrafts, schedulesForScope, sheetMenuDrafts } from "./monthly-planning";
+import { type ScheduleDraft, baseOf, dbMenuDrafts, markRestored, persistDrafts, readStoredDrafts, restoreDrafts, schedulesForScope, sheetMenuDrafts } from "./monthly-planning";
 import type { PracticeSchedule } from "@/types";
 
 const schedule = (id: string, date: string, target_blocks: string[] = []) => ({ id, schedule_date: date, target_blocks }) as unknown as PracticeSchedule;
 
 describe("monthly planning data", () => {
-  it("prefers the block's own schedule over the all-members one on the same day", () => {
-    const rows = [schedule("all", "2026-12-01"), schedule("ml", "2026-12-01", ["middle_long"]), schedule("short", "2026-12-02", ["short"])];
-    expect(schedulesForScope(rows, "middle_long").map((row) => row.id)).toEqual(["ml"]);
+  it("keeps both block practices and the all-members practice with separate menus", () => {
+    const rows = [schedule("all", "2026-12-01"), schedule("ml", "2026-12-01", ["middle_long"]), schedule("ml2", "2026-12-01", ["middle_long"]), schedule("short", "2026-12-02", ["short"])];
+    expect(schedulesForScope(rows, "middle_long").map((row) => row.id)).toEqual(["ml", "ml2", "all"]);
+    const menus = ["ml", "ml2", "all"].map((schedule_id) => ({ schedule_id, content: schedule_id })) as Parameters<typeof dbMenuDrafts>[0];
+    expect(dbMenuDrafts(menus, schedulesForScope(rows, "middle_long"), [])).toMatchObject({
+      "2026-12-01": { content: "ml" },
+      "2026-12-01#ml2": { content: "ml2" },
+      "2026-12-01#all": { content: "all" },
+    });
     expect(schedulesForScope(rows, "all").map((row) => row.id)).toEqual(["all"]);
   });
 

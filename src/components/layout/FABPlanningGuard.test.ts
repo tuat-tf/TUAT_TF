@@ -187,6 +187,32 @@ describe("FAB schedule type protection", () => {
 });
 
 describe("monthly planning draft recovery", () => {
+  it.each(["all", "middle_long"])("creates a second practice alongside %s without replacing it", async (first) => {
+    let tree = await readyPlanner();
+    const day = daySections(tree)[0].props["data-planning-day"];
+    const sameDay = () => daySections(tree).filter((node) => node.props["data-planning-day"] === day);
+    for (const [index, scope] of [first, "middle_long"].entries()) {
+      const section = sameDay()[index];
+      const selector = elements(section).find((node) => Array.isArray(node.props.items))!;
+      (selector.props.onChange as (value: string) => void)(scope);
+      tree = render(plannerView);
+      editNote(sameDay()[index], index ? "午後" : "午前");
+      tree = render(plannerView);
+      if (!index) {
+        const add = elements(sameDay()[0]).find((node) => node.props.children === "同じ日に練習を追加")!;
+        (add.props.onClick as () => void)();
+        tree = render(plannerView);
+      }
+    }
+    expect(sameDay()).toHaveLength(2);
+    await currentDraft().onSave();
+    expect(hooks.insert.mock.calls.map(([row]) => row)).toMatchObject([
+      { schedule_date: day, target_blocks: first === "all" ? [] : [first], note: "午前" },
+      { schedule_date: day, target_blocks: ["middle_long"], note: "午後" },
+    ]);
+    expect(hooks.saved).toHaveBeenCalledOnce();
+  });
+
   it("registers edited input and preserves the ref save contract", async () => {
     let tree = await readyPlanner();
     expect(currentDraft().dirty).toBe(false);
@@ -350,7 +376,7 @@ describe("monthly planning draft recovery", () => {
     openDay(empty); tree = render(plannerView);
     const openedEmpty = daySections(tree).find((node) => node.props["data-planning-day"] === empty.props["data-planning-day"])!;
     expect(elements(openedEmpty).some((node) => node.props.placeholder === "例: 400m×10（つなぎ200m）")).toBe(false);
-    expect(textOf(openedEmpty)).toContain("時間か場所を入れると、メニューを書けます。");
+    expect(textOf(openedEmpty)).toContain("時間・場所・詳細のいずれかを入れると、メニューを書けます。");
   });
 
   it("folds the menu settings behind a summary that follows the list and the save state", async () => {

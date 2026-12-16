@@ -177,8 +177,8 @@ export const SCHEDULE_TYPE_OPTIONS: { key: ScheduleType; label: string }[] = [
   { key: "time_trial", label: "記録会" },
 ];
 
-/** 出欠を取る種別（記録会は対象外） */
-export const ATTENDANCE_TYPES: ScheduleType[] = ["practice", "meet", "event"];
+/** 出欠を取る種別 */
+export const ATTENDANCE_TYPES: ScheduleType[] = ["practice", "meet", "event", "time_trial"];
 
 /** エントリー期間を持ちうる種別 */
 export const ENTRY_PERIOD_TYPES: ScheduleType[] = ["meet", "time_trial"];
