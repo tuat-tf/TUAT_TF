@@ -46,9 +46,17 @@ export async function prepareTweetImage(file: File): Promise<Blob> {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("画像を変換できませんでした");
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob(resolve, "image/webp", 0.82);
+    const encode = (type: string) => new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, type, 0.82);
     });
+    // Browsers without a WebP encoder can return a much larger PNG.
+    let blob = await encode("image/webp").catch(() => null);
+    if (!blob || blob.size > TWEET_IMAGE_MAX_UPLOAD_BYTES) {
+      context.globalCompositeOperation = "destination-over";
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      blob = await encode("image/jpeg").catch(() => null);
+    }
     if (!blob || blob.size > TWEET_IMAGE_MAX_UPLOAD_BYTES) {
       throw new Error("画像を圧縮できませんでした。別の画像をお試しください");
     }
