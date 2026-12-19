@@ -60,6 +60,7 @@ export async function getMemberSheetSettings(): Promise<MemberSheetSettings[]> {
     const { data, error } = await supabase
       .from("profiles")
       .select(MEMBER_COLUMNS)
+      .neq("status", "withdrawn")
       .order("id", { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1);
     if (error || data === null) {
@@ -90,6 +91,7 @@ export async function getMemberSheetSettingsById(id: string): Promise<MemberShee
   const { data, error } = await supabase
     .from("profiles")
     .select("id, display_name, avatar_url, blocks, grade, status, sheet_name, record_source, record_fields, sheet_transition")
+    .neq("status", "withdrawn")
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error("部員のスプレッドシート設定を取得できませんでした");

@@ -5,7 +5,7 @@
 export type Block = "middle_long" | "short" | "manager" | "jump" | "throw";
 /** 旧・単一ロール（profiles.role 列。互換目的で残置） */
 export type Role = "admin" | "menu_staff" | "member";
-export type ProfileStatus = "active" | "graduated";
+export type ProfileStatus = "active" | "graduated" | "withdrawn";
 /** 他人の練習メニューを編集できる現在のブロック区分。 */
 export type EditableMenuBlock = "short" | "middle_long";
 

@@ -33,9 +33,12 @@ describe("existing personal login sessions",()=>{
     expect(response.status).toBe(503); expect(signOut).not.toHaveBeenCalled();
     expect(response.cookies.get("synthetic-auth")?.value).toBe("refreshed");
   });
-  it("preserves the university path without a new data roundtrip",async()=>{
+  it("also checks withdrawal for university sessions",async()=>{
     claims.mockResolvedValue({data:{claims:{sub:"student",email:"student@st.go.tuat.ac.jp"}}});
     expect((await updateSession(new NextRequest("https://app.example.invalid/home"))).status).toBe(200);
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith("login_access_allowed");
+    rpc.mockResolvedValue({data:false,error:null});
+    expect((await updateSession(new NextRequest("https://app.example.invalid/home"))).status).toBe(307);
+    expect(signOut).toHaveBeenCalledWith({scope:"local"});
   });
 });

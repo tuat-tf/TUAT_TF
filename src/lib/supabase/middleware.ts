@@ -76,9 +76,8 @@ export async function updateSession(request: NextRequest) {
     return redirect;
   };
 
-  // 指定メールの許可取り消しを、既存のブラウザセッションにも反映する。
-  // 署名検証済み大学メールは従来の経路を維持し、Auth callbackの交換中はここで判定しない。
-  if (user && !user.email.toLowerCase().endsWith("@st.go.tuat.ac.jp") && !pathname.startsWith("/auth")) {
+  // 退会と許可の取り消しを、別端末の既存セッションにも反映する。
+  if (user && !pathname.startsWith("/auth")) {
     try {
       const access = await loginAccessStatus(supabase);
       if (access === "unavailable") throw new Error();

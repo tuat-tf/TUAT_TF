@@ -139,7 +139,7 @@ export function normalizeProfileRow(row: ProfileRow, roles: AppRole[] = []): Pro
     sheet_transition: parseSheetTransition(row.sheet_transition),
     blocks: row.blocks.filter((block): block is Block => BLOCK_VALUES.has(block as Block)),
     role: ROLE_VALUES.has(row.role as Role) ? (row.role as Role) : "member",
-    status: row.status === "graduated" ? "graduated" : "active",
+    status: row.status === "withdrawn" || row.status === "graduated" ? row.status : "active",
     attendance_default_block: attendanceDefaultBlock(row.attendance_default_block),
     timeline_default_block: blockViewDefault(row.timeline_default_block),
     record_source: profileRecordSource(row.record_source ?? "app"),

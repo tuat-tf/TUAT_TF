@@ -60,9 +60,32 @@ export function ProfileEditForm({
   const { sheetName, setSheetName, sheetOptions, sheetNameMissing, headerData, setHeaderData, loadingHeader, fetchHeader, openHeaderEditor } = useProfileSheetSetup(profile.sheet_name, separateRecordSettings, setError);
   const { confirmSignOut, setConfirmSignOut, signingOut, signOut } = useProfileSignOut(profile.id);
 
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
+
+  async function leave() {
+    setLeaving(true);
+    setLeaveError(null);
+    try {
+      const { data, error } = await createClient().rpc("withdraw_membership", { expected_id: profile.id });
+      if (error?.code === "PT409") {
+        setLeaveError("ほかの部員に管理権限を引き継いでから退会してください。");
+        return;
+      }
+      if (error || data !== true) throw new Error();
+      await signOut();
+    } catch {
+      setLeaveError("退会の結果を確認できませんでした。ページを再読み込みして確認してください。");
+    } finally {
+      setConfirmLeave(false);
+      setLeaving(false);
+    }
+  }
+
   useFormDraft({
     dirty: JSON.stringify([name, blocks, events, grade, sheetName]) !== JSON.stringify([profile.display_name ?? "", normalizeProfileBlocks(profile.blocks), profile.events ?? [], profile.grade, profile.sheet_name ?? ""]),
-    busy: saving || processingAvatar || loadingHeader || signingOut,
+    busy: saving || processingAvatar || loadingHeader || signingOut || leaving,
     onSave: save,
   });
   const valid = name.trim() && blocks.length > 0 && grade;
@@ -174,7 +197,7 @@ export function ProfileEditForm({
   }
 
   return (
-    <fieldset disabled={saving} className="min-w-0 space-y-4 pb-4">
+    <fieldset disabled={saving || leaving || signingOut} className="min-w-0 space-y-4 pb-4">
       {isSetup && (
         <p className="text-body text-muted">はじめまして！プロフィールを設定しましょう。</p>
       )}
@@ -413,6 +436,27 @@ export function ProfileEditForm({
           <LogOut size={18} />
           ログアウト
         </button>
+      )}
+
+      {!isSetup && (
+        <>
+          <button type="button" data-ui-action data-ui-tone="danger"
+            className="h-12 w-full text-sm font-semibold text-danger"
+            onClick={() => setConfirmLeave(true)}>
+            アプリを退会する
+          </button>
+          {leaveError && <p role="alert" className="text-caption text-danger">{leaveError}</p>}
+          <ConfirmDialog
+            open={confirmLeave}
+            onOpenChange={(open) => { if (!leaving) setConfirmLeave(open); }}
+            title="アプリを退会しますか？"
+            description="メンバー一覧から名前が外れ、すべての端末でこのアカウントを使えなくなります。過去の記録と名前は残ります。自分では元に戻せません。"
+            confirmLabel="退会する"
+            busyLabel="退会中…"
+            busy={leaving}
+            onConfirm={leave}
+          />
+        </>
       )}
 
       {enableSheetHeaderSetup && headerData && <SheetHeaderSetupDialog

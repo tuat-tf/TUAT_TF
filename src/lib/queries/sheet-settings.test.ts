@@ -62,12 +62,13 @@ function transition(overrides: { mode?: string; confirmed_at?: string; legacy?: 
 }
 
 describe("member sheet settings", () => {
-  const query = { select: vi.fn(), order: vi.fn(), range: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn() };
+  const query = { select: vi.fn(), neq: vi.fn(), order: vi.fn(), range: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn() };
   const from = vi.fn();
 
   beforeEach(() => {
     vi.resetAllMocks();
     query.select.mockReturnValue(query);
+    query.neq.mockReturnValue(query);
     query.order.mockReturnValue(query);
     query.eq.mockReturnValue(query);
     query.range.mockResolvedValue({ data: [], error: null });

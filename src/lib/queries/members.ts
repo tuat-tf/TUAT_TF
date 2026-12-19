@@ -24,6 +24,7 @@ export async function getAllProfiles() {
   const { data, error } = await supabase
     .from("profiles")
     .select("*")
+    .neq("status", "withdrawn")
     .order("created_at", { ascending: true });
   if (error) throw new Error(`Failed to load profiles: ${error.message}`);
   const rows = data ?? [];

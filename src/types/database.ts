@@ -2375,6 +2375,7 @@ export type Database = {
         Returns: Json
       }
       avatar_image_is_retired: { Args: { p_path: string }; Returns: boolean }
+      withdraw_membership: { Args: { expected_id: string }; Returns: boolean }
       login_access_allowed: { Args: never; Returns: boolean }
       admin_save_member_sheet_setup: {
         Args: { p_profile_id: string; p_expected: Json; p_sheet_name: string; p_fields: Json; p_signature: string; p_mode: string }
