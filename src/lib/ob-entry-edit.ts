@@ -15,7 +15,7 @@ export function validEntryDetails(details: unknown): details is EntryDetails {
   const value = details as Record<string, unknown>;
   return Object.keys(value).length === 2 && Object.keys(value).every(key => key === "name" || key === "grade")
     && typeof value.name === "string" && value.name.trim().length >= 1 && value.name.trim().length <= 100
-    && typeof value.grade === "string" && [...GRADE_OPTIONS.map(grade => grade.short), "OB・OG"].includes(value.grade);
+    && typeof value.grade === "string" && GRADE_OPTIONS.map(grade => grade.short).includes(value.grade);
 }
 export function entryDivision(entry: { events: string[]; competition_division?: "男子" | "女子" | null }): "男子" | "女子" | null {
   if (entry.competition_division) return entry.competition_division;
@@ -39,7 +39,7 @@ export type EntryChange = { id: string; changed_at: string; actor_id: string | n
 export type GuestEntryEdit = { name: string; grade: string; events: string[]; marks: Record<string, string | null>; partyStatus: string; partyId?: string | null; partyRevision?: number | null };
 export function validGuestEntry(input: GuestEntryEdit): boolean {
   return !!input && typeof input.name === "string" && input.name.trim().length >= 1 && input.name.trim().length <= 100
-    && [...GRADE_OPTIONS.map(g => g.short), "OB・OG"].includes(input.grade)
+    && GRADE_OPTIONS.map(g => g.short).includes(input.grade)
     && (input.partyId == null ? input.partyRevision == null : validEntryDelete({entryId:input.partyId,revision:input.partyRevision!}))
     && ["参加", "不参加", "未回答"].includes(input.partyStatus)
     && validEntryEdit({ entryId: null, profileId: "00000000-0000-0000-0000-000000000000", revision: null, events: input.events, marks: input.marks }, input.partyStatus !== "未回答");

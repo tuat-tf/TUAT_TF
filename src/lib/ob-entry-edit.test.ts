@@ -30,7 +30,8 @@ it("rejects mixing competition divisions and preserves division after cancellati
 });
 
 it("accepts existing imported entry details for every current grade without mutating the payload", () => {
-  for (const grade of [...GRADE_OPTIONS.map(value => value.short), "OB・OG"]) {
+  expect(GRADE_OPTIONS).toContainEqual({ value: "OB・OG", label: "OB・OG", short: "OB・OG" });
+  for (const grade of GRADE_OPTIONS.map(value => value.short)) {
     const details = { name: " 合成修正名 ", grade };
     const input = { ...base, details };
     expect(validEntryDetails(details)).toBe(true); expect(validEntryEdit(input)).toBe(true);

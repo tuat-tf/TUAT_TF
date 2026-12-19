@@ -191,7 +191,7 @@ export const NOTICE_CATEGORIES: Record<NoticeCategory, { label: string; color: s
   rule: { label: "ルール", color: "#af52de", bg: "#f2eeff" },
 };
 
-/** 学年（学部1〜4年 / 修士 M1・M2 / 博士 D1〜D3） */
+/** 学年（学部1〜4年 / 修士 M1・M2 / 博士 D1〜D3 / OB・OG） */
 export const GRADE_OPTIONS: { value: string; label: string; short: string }[] = [
   { value: "1", label: "学部1年", short: "B1" },
   { value: "2", label: "学部2年", short: "B2" },
@@ -202,6 +202,7 @@ export const GRADE_OPTIONS: { value: string; label: string; short: string }[] = 
   { value: "D1", label: "博士1年", short: "D1" },
   { value: "D2", label: "博士2年", short: "D2" },
   { value: "D3", label: "博士3年", short: "D3" },
+  { value: "OB・OG", label: "OB・OG", short: "OB・OG" },
 ];
 
 /** grade 値を短い表示名に（"1"→"B1", "M1"→"M1"） */
