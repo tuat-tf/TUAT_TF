@@ -74,6 +74,17 @@ beforeEach(() => {
 });
 
 describe("system administrator member sheet settings API", () => {
+  it("checks the configured public origin behind the proxy", async () => {
+    const origin = "https://public.example.invalid";
+    vi.stubEnv("APP_PUBLIC_ORIGIN", origin);
+    try {
+      user.mockResolvedValue({ data: { user: null }, error: null });
+      expect((await POST(postRequest({}, origin), context())).status).toBe(401);
+      expect((await POST(postRequest({}), context())).status).toBe(403);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("loads only current field definitions and the saved sheet's raw headers after verified role authorization", async () => {
     const response = await GET(getRequest(), context());
     const result = await response.json();

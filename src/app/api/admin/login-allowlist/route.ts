@@ -1,3 +1,4 @@
+import { getAppPublicOrigin } from "@/lib/app-public-origin";
 import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
@@ -33,7 +34,7 @@ export async function GET() {
 
 async function change(request: NextRequest, action: "add" | "remove") {
   // Cookie認証の操作は同じoriginの管理画面だけから受け付ける。
-  if (request.headers.get("origin") !== request.nextUrl.origin) return reply({ error: "管理画面から操作してください" }, 403);
+  if (request.headers.get("origin") !== getAppPublicOrigin(request.url)) return reply({ error: "管理画面から操作してください" }, 403);
   try {
     const client = await authorize();
     if (client instanceof Response) return client;

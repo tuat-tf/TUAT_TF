@@ -1,3 +1,4 @@
+import { getAppPublicOrigin } from "@/lib/app-public-origin";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
@@ -140,7 +141,7 @@ export async function GET(request: Request, context: Context) {
 }
 
 export async function POST(request: Request, context: Context) {
-  if (request.headers.get("origin") !== new URL(request.url).origin) {
+  if (request.headers.get("origin") !== getAppPublicOrigin(request.url)) {
     return reply({ error: "管理画面から操作してください" }, 403);
   }
   let saving = false;

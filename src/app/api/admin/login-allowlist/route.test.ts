@@ -22,6 +22,17 @@ beforeEach(() => {
   mocks.list.mockResolvedValue([entry]);
 });
 describe("login allowlist management", () => {
+  it("checks the configured public origin behind the proxy", async () => {
+    const origin = "https://public.example.invalid";
+    vi.stubEnv("APP_PUBLIC_ORIGIN", origin);
+    try {
+      expect((await POST(request("POST", entry.email, origin))).status).toBe(200);
+      expect((await DELETE(request("DELETE", entry.email, origin))).status).toBe(200);
+      expect((await POST(request())).status).toBe(403);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("accepts the OR of verified member-management roles and normalizes email", async () => {
     const response=await POST(request("POST"," Person@Example.Invalid "));
     expect(response.status).toBe(200); expect(insert).toHaveBeenCalledWith({email:entry.email});
